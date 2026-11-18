@@ -1,0 +1,133 @@
+# Decision log
+
+One entry per decision. "Owner" says who made the call: **user** decisions are
+requirements; **agent** decisions are technical choices made during planning
+and can be reopened if the listed trigger occurs. Add new entries at the
+bottom; never rewrite an old entry, supersede it.
+
+## Product decisions (user, 2026-11-19)
+
+| ID | Decision |
+| --- | --- |
+| D1 | Target both the Pi Zero W (dev board, ARMv6) and the Pi Zero 2 WH (ARMv8). |
+| D2 | The frame is battery powered and off most of the time. The Witty Pi clock never wakes it: the only wake source is the Witty Pi switch. The RTC only keeps time. |
+| D3 | Wake flow: the Witty Pi switch powers the system on. When the system is ready the panel shows a "ready" dialogue for 5 seconds, then the dialogue disappears. From then on the app can connect and the Inky buttons switch pictures. |
+| D4 | The frame holds a library of photos. The displayed photo changes only when an Inky button is pressed or the app asks. No timed rotation. |
+| D5 | The 0.2.0 prototype on the board is discarded. Clean rewrite, no API compatibility. |
+| D6 | Companion app: Kotlin Multiplatform, shipping on Android, iOS and macOS. |
+| D7 | Access control: the frame shows a setup code and QR on the panel; the app exchanges it for a token. |
+| D8 | Repository on GitHub, built by GitHub Actions; releases carry the `.deb` and the images. |
+| D9 | Default hostname is `eink-<first 8 hex digits of the device UUID>`. The app may override it. The full UUID is published over mDNS and BLE. |
+| D10 | Deliverables: a Debian package installable on any Raspberry Pi, and a flashable DietPi-based image with the package preinstalled. |
+| D11 | Order of work: the backend is validated over HTTP and photo display is validated on the panel before any companion app work starts. |
+
+## Technical decisions (agent, 2026-11-19)
+
+### T1. Starlette + uvicorn, not FastAPI
+
+FastAPI takes 15.5 s to import on the Zero W; Starlette with uvicorn takes
+3.9 s. The frame is used in short wake windows, so start-up time is the
+budget that matters. Request bodies are validated with pydantic (1.0 s).
+*Reopen if:* the Zero W is dropped as a target.
+
+### T2. The HTTP contract is written by hand in `api/openapi.yaml`
+
+FastAPI would have generated the schema; without it the spec is the source of
+truth. Tests check the server against it, Bruno imports it, and the Kotlin
+client is generated from or checked against it.
+
+### T3. One architecture-independent `.deb` using distribution Python packages
+
+`Architecture: all`. Dependencies come from Debian 13 (trixie) packages:
+starlette, uvicorn, pydantic, numpy, pillow, spidev, smbus2, libgpiod,
+dbus-fast, zeroconf, cryptography, qrcode. The two pure-Python libraries that
+Debian lacks (`inky`, `gpiodevice`) are pinned by hash and vendored into the
+package's private directory, `/usr/lib/clei-frame/vendor`. Nothing is written
+to the system `dist-packages`. One artifact covers ARMv6 `armhf`, ARMv7
+`armhf` and `arm64`, installs offline, and needs no compiler on the Pi.
+*Consequence:* supported systems are trixie-based (Raspberry Pi OS 13,
+DietPi 9.x on trixie). Bookworm ships pydantic 1.x and is not supported.
+*Reopen if:* a needed library version is missing from trixie.
+
+### T4. Use the `inky` library (2.6.0 or newer) behind an adapter
+
+It is maintained and already carries the EL133UF1 fixes. The adapter owns the
+pin and SPI settings so a rerouted BUSY pin or a lower SPI clock is
+configuration, not a fork.
+*Reopen if:* M1 shows the library cannot be made reliable on this stack.
+
+### T5. Images are processed when they arrive, not when they are shown
+
+Upload triggers decode, crop, resize and dithering once. The result is stored
+as a 6-colour palettised PNG at panel resolution. Showing a photo is then only
+a file read and an SPI transfer. This keeps button presses fast on the Zero W.
+
+### T6. BLE peripheral written directly on BlueZ D-Bus with `dbus-fast`
+
+`dbus-fast` is packaged in trixie. `bless` 0.3.0 needs `bleak>=1.1.1` while
+trixie ships 0.22.3, and `bluez-peripheral` has had only alpha releases since
+2022. The GATT surface needed is small (one service, three characteristics).
+*Reopen if:* the M5 spike shows the hand-written layer is unreliable.
+
+### T7. BLE carries the same API as HTTP
+
+A framed request/response tunnel over two characteristics feeds requests into
+the same application object that serves HTTP. Handlers, validation and
+authentication exist once. On the app side the BLE link is a second transport
+under the same client.
+
+### T8. mDNS from inside the daemon with python-zeroconf
+
+Service type `_clei-frame._tcp`. No avahi dependency; TXT records can change
+at run time (paired state, name).
+
+### T9. Wi-Fi configuration behind an interface with two backends
+
+DietPi uses ifupdown + wpa_supplicant; Raspberry Pi OS uses NetworkManager.
+The backend is detected at start. The ifupdown backend is built first because
+it is what the image runs.
+
+### T10. Daemon runs as root inside a systemd sandbox (first version)
+
+It must set the clock, power off, rewrite Wi-Fi configuration, change the
+hostname and register with BlueZ. A privilege-separated helper is a hardening
+task for later, not a prerequisite.
+
+### T11. Power management degrades to "none" without a Witty Pi
+
+If no Witty Pi answers at `0x08` the daemon never powers off. This is what
+makes the package usable on "any Raspberry Pi", and it gives a development
+mode. A `stay-awake` flag does the same on a board that has a Witty Pi.
+
+### T12. API tests with Bruno
+
+Collections are plain YAML files in the repository (OpenCollection format,
+the default since Bruno 3.1), editable in the GUI and runnable with `bru run`
+locally and in CI. Insomnia was rejected because its git sync uses its own
+format and is tied to account tiers; Hurl has no GUI for exploratory work.
+
+### T13. Companion app libraries
+
+Compose Multiplatform for UI on Android, iOS and macOS (macOS as a JVM desktop
+app). Kable for BLE (Android, iOS, and JVM on macOS). dns-sd-kt for mDNS.
+Ktor client for HTTP, with the BLE tunnel as a custom engine.
+*Reopen if:* the M7 spike shows Bluetooth permission problems for a JVM app on
+macOS; the fallback is to run the iOS build on Apple Silicon Macs.
+
+### T14. State in SQLite, settings layered
+
+Photo library and run-time state live in one SQLite file so a power cut cannot
+leave a half-written manifest. Settings resolve as: built-in defaults, then
+`/etc/clei-frame/config.toml`, then values changed through the API.
+
+## Open decisions
+
+| ID | Question | Needed by |
+| --- | --- | --- |
+| O1 | GitHub owner, repository name, public or private | M0 |
+| O2 | Licence | M0, before the repository is public |
+| O3 | Whether a hardware change (rerouting the Inky BUSY line) is acceptable if M1 shows it is needed | M1 gate |
+| O4 | Whether the "ready" dialogue stays as specified once its real cost is measured (two full refreshes per wake) | M2 |
+| O5 | Whether release images ship with SSH disabled | M6 |
+| O6 | Whether HTTP on the LAN needs TLS in the first release, or bearer tokens over plain HTTP are acceptable | M4 security design |
+| O7 | Access to a Mac, an iPhone and an Apple developer account for building and testing the iOS and macOS apps | M7 |
