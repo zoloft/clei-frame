@@ -4,7 +4,7 @@
 | --- | --- |
 | Last updated | 2026-11-19 |
 | Current position | Planning finished. No code exists yet. |
-| Next task | M0-02 (needs answers to O1 and O2 in `decisions.md`) |
+| Next task | M0-02 |
 | Blocked on | Nothing |
 
 Keep this table current: it is the first thing read when work resumes.
@@ -12,8 +12,9 @@ Keep this table current: it is the first thing read when work resumes.
 **How to read this plan**
 
 - Tasks are numbered `M<milestone>-<nn>` and ticked here when done.
-- `D`, `T` and `O` numbers refer to entries in [`decisions.md`](decisions.md):
-  product decisions, technical decisions and open questions.
+- `D` and `T` numbers refer to entries in [`decisions.md`](decisions.md):
+  product decisions and technical decisions.
+- `O` numbers refer to [`open-questions.md`](open-questions.md).
 - Hardware facts and measurements are in [`hardware.md`](hardware.md).
 - **(hands)** means someone must be physically at the frame (press a button,
   look at the panel, move a wire).
@@ -54,12 +55,13 @@ without power.
    frame's name and connection state. Five seconds after it has appeared, the
    panel returns to the current photo.
 4. The frame is now **awake**:
-   - Inky buttons switch pictures. Proposed default mapping: A next,
+   - Inky buttons switch pictures. Proposed default mapping (O9): A next,
      B previous, C information and pairing code, D power off.
    - The app can connect over the LAN or BLE to add, remove, reorder or show
      photos and change settings.
-5. An idle timer runs while awake. Button presses, authenticated API calls,
-   running transfers and running refreshes reset it. When it expires, or on
+5. An idle timer runs while awake (its length is O10). Button presses,
+   authenticated API calls, running transfers and running refreshes reset it.
+   When it expires, or on
    button D, or on a second press of the Witty Pi switch, or on request from
    the app, the daemon finishes any refresh, shuts the system down, and the
    Witty Pi cuts power.
@@ -112,8 +114,10 @@ Details and sources are in `hardware.md`. The ones that shape the plan:
 clei-frame/
 ├── AGENTS.md                  how to resume work
 ├── README.md                  user-facing overview (M0)
+├── LICENSE                    MIT (D13)
 ├── Makefile                   single entry point for every routine action (M0)
-├── brain/                     plan, decisions, hardware notes, validation records
+├── brain/                     plan, decisions, open questions, hardware notes,
+│                              validation records
 ├── api/
 │   ├── openapi.yaml           HTTP contract, written by hand (T2)
 │   ├── ble-protocol.md        BLE contract
@@ -231,8 +235,8 @@ Baseline to be turned into a reviewed design in M4-02:
 
 - [x] **M0-01** Initialise git; add `brain/` documents, `AGENTS.md`,
   `.gitignore`.
-- [ ] **M0-02** Settle O1 (GitHub owner, name, visibility) and O2 (licence).
-  Create the repository with `gh`, push `main`, add `LICENSE`.
+- [ ] **M0-02** Add the MIT `LICENSE` (D13). Create the private repository
+  `zoloft/clei-frame` with `gh` and push `main` (D12).
 - [ ] **M0-03** `README.md`: what the project is, hardware list, pointers to
   `brain/`.
 - [ ] **M0-04** Backend skeleton: `backend/pyproject.toml`, package
@@ -255,10 +259,14 @@ wake cycle at all, and record the exact configuration that works. Scripts live
 in `tools/lab/` and are committed so every experiment can be repeated. Results
 go in the experiment log in `hardware.md`.
 
-- [ ] **M1-01 (confirm)** Stop and disable the legacy service; purge
+The user will be at the frame for the **(hands)** tasks (D15). Group them so
+each visit covers several experiments.
+
+- [ ] **M1-01** Stop and disable the legacy service; purge
   `clei-frame 0.2.0`; remove `/opt/clei-frame` and the old
-  `/var/lib/clei-frame`. Review, do not blindly run, `apt autoremove`:
-  NetworkManager came in as a dependency and SSH must survive.
+  `/var/lib/clei-frame`. The user has approved this (D14). The approval does
+  not cover `apt autoremove`: NetworkManager came in as a dependency and SSH
+  must survive, so show the user the removal list first.
 - [ ] **M1-02 (hands)** Describe the physical stack in `hardware.md`: board
   order, header type, where power enters, battery or power bank.
 - [ ] **M1-03** Lab environment on the Pi: a venv with `inky` 2.6.0.
@@ -334,7 +342,7 @@ Everything here works without a network. Control is through the CLI over SSH.
 - [ ] **M2-11** Library service: add, list, delete, reorder, current, next,
   previous (wrapping), show.
 - [ ] **M2-12** Inky buttons and LED: edge events, debounce, mapping from
-  settings, LED patterns for booting and busy.
+  settings (default per O9), LED patterns for booting and busy.
 - [ ] **M2-13** Application skeleton serving only the local control socket,
   and `clei-framectl` as its client: `status`, `photo add|list|rm|show|next|prev`,
   `screen ready|setup|info`, `display test-pattern`. M4 later adds the network
@@ -362,8 +370,8 @@ has signed the display checklist.
   clock from the RTC when the RTC is valid, read the wake reason, send SYS_UP
   as established in G1, clear alarms and alarm flags (D2).
 - [ ] **M3-03** Lifecycle state machine as pure code: booting, starting
-  services, ready, awake, shutting down. Idle timer, activity sources,
-  keep-awake leases. Unit tests for every transition.
+  services, ready, awake, shutting down. Idle timer (default per O10),
+  activity sources, keep-awake leases. Unit tests for every transition.
 - [ ] **M3-04** Shutdown sequence: refuse new jobs, let a running refresh
   finish (cutting power mid-refresh can leave the panel in a fault state),
   write network time to the RTC, close the database, save the session log,
@@ -486,9 +494,10 @@ provisioned and displays an uploaded photo.
 - [ ] **M6-07 (hands)** ARMv6 image: flash a spare card, boot the dev board,
   provision over BLE, push a photo.
 - [ ] **M6-08 (hands)** ARMv8 image on the Zero 2 WH, including a rerun of the
-  G1 cycle test on that board.
+  G1 cycle test on that board. Needs the board (O11).
 - [ ] **M6-09** Release workflow: a version tag builds the `.deb`, both
-  images and checksums and attaches them to a GitHub Release.
+  images and checksums and attaches them to a GitHub Release. Revisit
+  repository visibility (O12).
 - [ ] **M6-10** User documentation: assembly notes from G1, flashing,
   installing the `.deb` on an existing system, troubleshooting.
 
@@ -502,8 +511,11 @@ against the API and BLE contracts as they then stand.
 
 #### M7. App foundation and LAN path
 
-- [ ] **M7-01** Settle O7 (Mac, iPhone, Apple developer account). The current
-  dev machine is Linux and cannot build the iOS or macOS apps.
+- [ ] **M7-01** Set up the app toolchain on the user's Mac (D16): JDK,
+  Android SDK, Xcode, a free Apple ID for signing development builds. The
+  Linux dev machine builds Android and desktop only. Without a developer
+  account, builds on the iPhone expire after seven days and must be
+  reinstalled.
 - [ ] **M7-02** Scaffold `app/`: shared module, Compose Multiplatform UI
   module, iOS wrapper, version catalog, lint, CI builds for Android and
   desktop on Linux and for iOS on a macOS runner.
@@ -547,7 +559,8 @@ each platform, with no SSH.
 #### M9. App release
 
 - [ ] **M9-01** Signing and distribution for each platform (store, TestFlight,
-  direct download; macOS notarisation).
+  direct download; macOS notarisation). The iOS and macOS parts need an Apple
+  developer account (O8). Android distribution does not.
 - [ ] **M9-02** App release workflow.
 - [ ] **M9-03** User guide and an end-to-end acceptance checklist run by the
   user.
@@ -568,12 +581,14 @@ each platform, with no SSH.
 | DietPi preinstalled-image procedure is brittle | No offline first boot | Spike M6-03; fall back to DietPi's own build script |
 | Remote session lost when the frame powers off | Stalled development | Stay-awake controls M3-06; flag file works from the SD card |
 | JVM Bluetooth on macOS | No macOS BLE | Spike M7-03; fallback in T13 |
-| No Apple hardware available | iOS and macOS untested | O7 before M7 |
+| No Apple developer account | iOS and macOS apps cannot be distributed; iPhone test builds expire weekly | Develop with a free Apple ID; O8 before M9-01 |
+| GitHub Actions minutes on a private repository | Image and macOS builds exhaust the monthly allowance | Build images only on tags; keep every build runnable locally; O12 |
 
 ## 7. Working rules for this plan
 
 - Tick a task in the same commit that completes it.
 - When a task turns out to be several, split it here before starting.
 - A measurement or surprise goes in `hardware.md`; a choice goes in
-  `decisions.md`. The plan links to them and does not duplicate them.
+  `decisions.md`; anything that needs the user's answer goes in
+  `open-questions.md`. The plan links to them and does not duplicate them.
 - Do not start a milestone past a gate that has not been met.
