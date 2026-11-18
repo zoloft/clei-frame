@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# Debian packaging outputs
+*.deb
+*.buildinfo
+*.changes
+backend/debian/.debhelper/
+backend/debian/clei-frame/
+backend/debian/files
+backend/debian/*.substvars
+backend/debian/debhelper-build-stamp
+
+# Image builder outputs
+image/out/
+*.img
+*.img.xz
+
+# Secrets and local environments
+.env
+*.local.yml
+dietpi-wifi.txt
+
+# Kotlin / Gradle
+.gradle/
+.kotlin/
+local.properties
+app/**/build/
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
