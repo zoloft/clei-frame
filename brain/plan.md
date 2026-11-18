@@ -1,0 +1,579 @@
+# Clei Frame: implementation plan
+
+| | |
+| --- | --- |
+| Last updated | 2026-11-19 |
+| Current position | Planning finished. No code exists yet. |
+| Next task | M0-02 (needs answers to O1 and O2 in `decisions.md`) |
+| Blocked on | Nothing |
+
+Keep this table current: it is the first thing read when work resumes.
+
+**How to read this plan**
+
+- Tasks are numbered `M<milestone>-<nn>` and ticked here when done.
+- `D`, `T` and `O` numbers refer to entries in [`decisions.md`](decisions.md):
+  product decisions, technical decisions and open questions.
+- Hardware facts and measurements are in [`hardware.md`](hardware.md).
+- **(hands)** means someone must be physically at the frame (press a button,
+  look at the panel, move a wire).
+- **(confirm)** means the task changes the development board in a way that is
+  awkward to undo. Ask before doing it.
+- A **gate** is a point where work stops until its condition is met.
+
+---
+
+## 1. What is being built
+
+A battery-powered e-ink photo frame:
+
+- **Hardware:** Raspberry Pi Zero W or Zero 2 WH, Pimoroni Inky Impression
+  13.3" (1600×1200, six colours), UUGear Witty Pi 4 Mini (power switch and
+  clock).
+- **Backend:** a Python daemon on the Pi that stores a photo library, drives
+  the panel, manages power, and exposes one API over HTTP on the local network
+  and over Bluetooth Low Energy.
+- **Deliverables, first phase:** a Debian package installable on any Raspberry
+  Pi, and flashable DietPi images with the package preinstalled.
+- **Deliverable, second phase:** a Kotlin Multiplatform companion app for
+  Android, iOS and macOS that finds the frame, pairs with it, sets up its
+  Wi-Fi and manages its photos.
+
+The second phase does not start until the backend has been validated over HTTP
+and photo display has been validated on the real panel (D11).
+
+## 2. How the frame behaves
+
+The Pi is off almost all the time. The panel keeps showing the last photo
+without power.
+
+1. The user presses the Witty Pi switch. The Witty Pi powers the Pi.
+2. The system boots and the daemon starts hardware first (power board, clock,
+   panel, buttons), then network services (Wi-Fi, mDNS, HTTP, BLE).
+3. When the services are up, the panel shows a **ready dialogue** with the
+   frame's name and connection state. Five seconds after it has appeared, the
+   panel returns to the current photo.
+4. The frame is now **awake**:
+   - Inky buttons switch pictures. Proposed default mapping: A next,
+     B previous, C information and pairing code, D power off.
+   - The app can connect over the LAN or BLE to add, remove, reorder or show
+     photos and change settings.
+5. An idle timer runs while awake. Button presses, authenticated API calls,
+   running transfers and running refreshes reset it. When it expires, or on
+   button D, or on a second press of the Witty Pi switch, or on request from
+   the app, the daemon finishes any refresh, shuts the system down, and the
+   Witty Pi cuts power.
+
+On a frame with no Wi-Fi and no paired app, step 3 shows a **setup screen**
+with a pairing code and QR instead, and it stays on the panel.
+
+There are no scheduled wake-ups (D2). The Witty Pi clock is read at boot to set
+the system time and written back when the system has network time.
+
+**Cost of the ready dialogue.** The panel has no partial refresh. Showing the
+dialogue and then restoring the photo is two full refreshes, each reported at
+roughly 20–30 s. With today's 42 s boot, the frame would become usable about a
+minute after the switch press on the Zero W, and spend another refresh
+removing the dialogue. M1 measures the real numbers; O4 revisits the dialogue
+with them. The Inky board has an LED (GPIO13) that can signal "ready"
+instantly if the measured cost is unacceptable.
+
+## 3. Constraints found during planning
+
+Details and sources are in `hardware.md`. The ones that shape the plan:
+
+1. **The development board is a Pi Zero W, not a Zero 2 W.** Single ARMv6
+   core. Python start-up cost is the dominant delay, which rules out FastAPI
+   (T1) and pushes image processing to upload time (T5).
+2. **The Witty Pi and the 13.3" Inky both use GPIO17**, and several users
+   report the panel never refreshing with a Witty Pi 4 attached on Zero-class
+   boards. Nobody has yet confirmed the panel refreshes in this stack. This is
+   the largest risk in the project and is tested first (M1).
+3. **The Witty Pi needs a TXD signal and a SYS_UP pulse** to cut power after
+   shutdown. Neither is configured. Without them the battery drains.
+4. **A prototype package (`clei-frame 0.2.0`) is running on the board.** It is
+   removed in M1 (D5).
+5. **DietPi manages Wi-Fi with ifupdown**, Raspberry Pi OS with
+   NetworkManager. Both need support (T9).
+6. **The Bluetooth address is a placeholder** shared by every board until
+   fixed.
+7. **DietPi keeps logs in RAM.** A device that powers itself off loses them,
+   so the daemon keeps its own small persistent session log.
+8. **A fresh image has no network**, so the package and all its dependencies
+   must be installed when the image is built, not on first boot.
+9. **Remote work on a device that powers itself off** needs a stay-awake
+   switch from day one (T11).
+
+## 4. Architecture
+
+### 4.1 Repository layout
+
+```
+clei-frame/
+├── AGENTS.md                  how to resume work
+├── README.md                  user-facing overview (M0)
+├── Makefile                   single entry point for every routine action (M0)
+├── brain/                     plan, decisions, hardware notes, validation records
+├── api/
+│   ├── openapi.yaml           HTTP contract, written by hand (T2)
+│   ├── ble-protocol.md        BLE contract
+│   └── ble-test-vectors.json  framing vectors shared by Python and Kotlin
+├── backend/
+│   ├── pyproject.toml
+│   ├── src/clei_frame/
+│   │   ├── app.py             composition root and staged start-up
+│   │   ├── cli.py             clei-framectl
+│   │   ├── config.py  identity.py
+│   │   ├── domain/            pure logic, no I/O: library, lifecycle, pairing
+│   │   ├── imaging/           pipeline, palette, screens
+│   │   ├── hw/                display, wittypi, buttons, led (+ simulators)
+│   │   ├── net/               wifi backends, mdns, hostname
+│   │   ├── http/              Starlette app, routes, auth, schemas
+│   │   └── ble/               GATT server, framing, tunnel
+│   ├── tests/                 unit, contract, hil
+│   └── debian/                packaging
+├── image/                     DietPi image builder
+├── api-tests/                 Bruno collection and environments
+├── tools/                     deploy script, lab experiments, BLE test client
+├── app/                       Kotlin Multiplatform companion app (phase B)
+└── .github/workflows/
+```
+
+Rules that keep this maintainable:
+
+- `domain/` and `imaging/` never import hardware or network modules. They are
+  tested on any machine.
+- Every hardware or system dependency sits behind an interface in `hw/` or
+  `net/` with a real adapter and a simulator. The simulators make the whole
+  daemon runnable on a laptop and in CI (`--sim`).
+- `http/` and `ble/` are transports over one application object (T7). No
+  business logic lives in a route handler.
+- The Pi only ever runs code installed from the `.deb`. No copying of source
+  files onto the board.
+
+### 4.2 Files on the device
+
+| Path | Content |
+| --- | --- |
+| `/usr/lib/clei-frame/` | Application code and vendored libraries (T3) |
+| `/usr/bin/clei-frame`, `/usr/bin/clei-framectl` | Daemon and control CLI |
+| `/usr/sbin/clei-frame-setup` | Checks and applies boot configuration |
+| `/usr/lib/systemd/system/clei-frame.service` | Unit file |
+| `/etc/clei-frame/config.toml` | Administrator settings (conffile) |
+| `/var/lib/clei-frame/clei-frame.db` | Library, run-time settings, paired clients |
+| `/var/lib/clei-frame/photos/{original,rendered,thumb}/` | Photo files |
+| `/var/lib/clei-frame/log/` | Last few wake sessions |
+| `/run/clei-frame/api.sock` | Local control socket used by the CLI |
+
+### 4.3 HTTP API outline (version 1)
+
+The authoritative definition will be `api/openapi.yaml` (M4-01). JSON bodies,
+errors as `application/problem+json`, asynchronous work reported as jobs.
+
+| Area | Endpoints |
+| --- | --- |
+| Identity | `GET /v1/info` (no auth: device ID, name, versions, paired, pairing open) |
+| Pairing | `POST /v1/pairing`; `GET /v1/clients`; `DELETE /v1/clients/{id}` |
+| Status | `GET /v1/status` (state, current photo, power readings, Wi-Fi, idle deadline, storage) |
+| Settings | `GET /v1/settings`; `PATCH /v1/settings` (name, hostname, orientation, fit, tone, idle timeout, buttons) |
+| Photos | `GET /v1/photos`; `POST /v1/photos` (raw image body); `GET`, `PATCH`, `DELETE /v1/photos/{id}`; `GET /v1/photos/{id}/thumbnail`; `GET /v1/photos/{id}/preview`; `PUT /v1/photos/order` |
+| Display | `GET /v1/display`; `POST /v1/display/show`; `POST /v1/display/next`; `POST /v1/display/previous` |
+| Wi-Fi | `GET /v1/wifi`; `GET /v1/wifi/networks`; `PUT /v1/wifi` |
+| Power | `POST /v1/power/off`; `POST /v1/power/keep-awake` |
+| Clock | `PUT /v1/time` (lets an offline frame take the time from the app) |
+| Diagnostics | `GET /v1/logs`; `GET /v1/jobs/{id}` |
+
+### 4.4 BLE outline
+
+- One custom GATT service with a project-specific 128-bit UUID: a write
+  characteristic, a notify characteristic, and a read-only information
+  characteristic.
+- Advertised only while awake, with local name `eink-<short id>` and service
+  data carrying the short ID and state flags (provisioned, paired).
+- A framing layer splits messages to the negotiated packet size, acknowledges
+  in windows, and can resume an interrupted upload.
+- Messages are the HTTP API's requests and responses (T7).
+- Expected speed on the Zero W is a few kilobytes per second because its
+  Bluetooth 4.1 chip lacks data length extension. The app therefore downsizes
+  a photo to panel resolution before sending it over BLE. M5 measures this.
+
+### 4.5 Security outline
+
+Baseline to be turned into a reviewed design in M4-02:
+
+- Pairing needs sight of the panel: the setup code is shown only on first
+  boot or after pressing an Inky button.
+- The app exchanges the code for a per-client token. Tokens are stored hashed
+  and can be listed and revoked.
+- HTTP requests carry the token. BLE sessions prove possession of it.
+- Secrets in transit (the Wi-Fi passphrase) are encrypted to a key the app
+  learned during pairing, on both transports.
+- Whether the LAN side also needs TLS in the first release is O6.
+
+### 4.6 Test strategy
+
+| Level | What | Where it runs |
+| --- | --- | --- |
+| Unit | Domain logic, image pipeline against golden images, framing, drivers against simulators | Dev machine and CI, inside a `debian:trixie` container so library versions match the target |
+| Contract | Every response checked against `api/openapi.yaml` | Dev machine and CI |
+| API | Bruno collection, `sim` and `pi` environments | CI against the simulator; `make api-test ENV=pi` against the frame |
+| Hardware-in-loop | pytest marked `hil`, run over SSH | The development board |
+| BLE | `tools/ble_client.py` (bleak) from the dev machine, which has a Bluetooth adapter | Dev machine against the frame |
+| Visual | Checklists in `brain/validation/`, signed off by the user | At the frame |
+
+---
+
+## 5. Milestones
+
+### Phase A: backend, package, image
+
+#### M0. Repository foundation
+
+- [x] **M0-01** Initialise git; add `brain/` documents, `AGENTS.md`,
+  `.gitignore`.
+- [ ] **M0-02** Settle O1 (GitHub owner, name, visibility) and O2 (licence).
+  Create the repository with `gh`, push `main`, add `LICENSE`.
+- [ ] **M0-03** `README.md`: what the project is, hardware list, pointers to
+  `brain/`.
+- [ ] **M0-04** Backend skeleton: `backend/pyproject.toml`, package
+  `clei_frame`, version defined in one place, ruff and pytest configuration,
+  one trivial test.
+- [ ] **M0-05** Development container: `debian:trixie` plus the same
+  `python3-*` packages the `.deb` depends on. Tests and builds run in it.
+- [ ] **M0-06** `Makefile` with `lint`, `test`, `deb`, `deploy`, `logs`,
+  `hil`, `api-test`, `image`. Targets that have nothing to do yet fail with a
+  clear message.
+- [ ] **M0-07** `ci.yml`: lint and unit tests in the container on every push.
+- [ ] **M0-08** Update `AGENTS.md` with the real commands.
+
+*Done when:* `make lint test` passes locally and in CI.
+
+#### M1. Hardware bring-up (gate G1)
+
+Purpose: prove, with throwaway scripts, that this hardware stack can do the
+wake cycle at all, and record the exact configuration that works. Scripts live
+in `tools/lab/` and are committed so every experiment can be repeated. Results
+go in the experiment log in `hardware.md`.
+
+- [ ] **M1-01 (confirm)** Stop and disable the legacy service; purge
+  `clei-frame 0.2.0`; remove `/opt/clei-frame` and the old
+  `/var/lib/clei-frame`. Review, do not blindly run, `apt autoremove`:
+  NetworkManager came in as a dependency and SSH must survive.
+- [ ] **M1-02 (hands)** Describe the physical stack in `hardware.md`: board
+  order, header type, where power enters, battery or power bank.
+- [ ] **M1-03** Lab environment on the Pi: a venv with `inky` 2.6.0.
+  `tools/lab/panel_test.py` draws colour bars and logs every BUSY transition
+  with a timestamp; options for BUSY pin, SPI clock and refresh speed.
+- [ ] **M1-04 (hands)** Experiment: does the panel refresh in the stack as it
+  is today?
+- [ ] **M1-05 (hands)** If not, work through: Pi powered directly with the
+  Witty Pi unpowered; lower SPI clock; ignoring BUSY with timed waits; BUSY
+  rerouted to a free GPIO. Stop at the first reliable configuration.
+- [ ] **M1-06 (hands)** Measure refresh time and judge quality at the three
+  driver speeds. This feeds O4.
+- [ ] **M1-07** `tools/lab/witty_dump.py`: read-only dump of firmware ID and
+  revision, voltages, current, temperature, RTC time, last action reason,
+  alarms, power cut delay.
+- [ ] **M1-08 (confirm)** Find a way to give the Witty Pi its TXD signal
+  (high while running, low after halt) without `miniuart-bt`. Candidates:
+  `enable_uart=1`; GPIO14 driven as a plain output.
+- [ ] **M1-09 (hands)** Send SYS_UP, power off, and confirm the Witty Pi cuts
+  power; measure the delay. Repeat with the panel attached to see whether the
+  shared GPIO17 disturbs either board. Check what happens without SYS_UP.
+- [ ] **M1-10 (hands)** Press the switch with the Pi off: measure time to SSH;
+  confirm the reason register reads "button".
+- [ ] **M1-11 (hands)** Press the switch with the Pi running: observe GPIO4;
+  find out whether the firmware cuts power on its own if software ignores it.
+- [ ] **M1-12 (hands)** Read the four Inky buttons and drive the LED with the
+  Witty Pi attached.
+- [ ] **M1-13 (hands)** Write the system time to the RTC, leave the Pi off for
+  ten minutes, wake it, compare.
+- [ ] **M1-14** Find why the Bluetooth address is `AA:AA:AA:AA:AA:AA` and how
+  to give each board its real address.
+- [ ] **M1-15** Boot-time baseline: `systemd-analyze blame` and
+  `critical-chain`; list what can be trimmed.
+- [ ] **M1-16** Write the outcome: pins, SPI clock, UART method, any hardware
+  change, in `hardware.md` and as new entries in `decisions.md`.
+
+**Gate G1.** Ten consecutive cycles of: switch press, boot, script refreshes
+the panel, script powers off, Witty Pi cuts power. If software alone cannot
+achieve this, stop and take O3 (hardware change) to the user. Nothing in M2 or
+later is worth building on a stack that fails this.
+
+#### M2. Display pipeline and photo library
+
+Everything here works without a network. Control is through the CLI over SSH.
+
+- [ ] **M2-01** Packaging skeleton in `backend/debian/`: `Architecture: all`,
+  dependencies per T3 plus `fonts-dejavu-core` (the board has no fonts),
+  vendoring of hash-pinned `inky` and `gpiodevice`, launchers, unit file,
+  conffile. `make deb` builds in the container and runs lintian.
+- [ ] **M2-02** `make deploy`: copy the `.deb`, `apt install` it, restart the
+  service, follow the log.
+- [ ] **M2-03 (confirm)** `clei-frame-setup --check | --apply`: maintains a
+  marked block in `config.txt` (SPI, I2C, `spi0-0cs`, and whatever G1
+  requires), says when a reboot is needed. Called from `postinst`; the block
+  is removed on purge.
+- [ ] **M2-04** Settings: typed model, layering per T14, unit tests.
+- [ ] **M2-05** Device identity: UUID derived from the Pi serial number so it
+  survives reflashing, random and persisted if no serial; short ID; default
+  hostname string.
+- [ ] **M2-06** Storage: SQLite schema with versioned migrations, photo file
+  layout, atomic file writes. Tests include interrupted writes.
+- [ ] **M2-07** Display interface with two implementations: the inky adapter
+  (pins, SPI clock and speed from settings; exclusive access; timing metrics)
+  and a simulator that writes PNG files.
+- [ ] **M2-08** Image pipeline: bounded decode (size limits, reduced-size JPEG
+  decoding), EXIF orientation, frame orientation, fit modes (cover, contain
+  with background), resize, tone controls, six-colour dithering to a
+  palettised PNG, thumbnail. Golden-image tests.
+- [ ] **M2-09** Screen renderer: ready dialogue, setup screen with QR and
+  code, information screen, error screen. Golden-image tests.
+- [ ] **M2-10** Job queue: one worker serialises ingest and refresh jobs,
+  merges repeated button presses, reports progress.
+- [ ] **M2-11** Library service: add, list, delete, reorder, current, next,
+  previous (wrapping), show.
+- [ ] **M2-12** Inky buttons and LED: edge events, debounce, mapping from
+  settings, LED patterns for booting and busy.
+- [ ] **M2-13** Application skeleton serving only the local control socket,
+  and `clei-framectl` as its client: `status`, `photo add|list|rm|show|next|prev`,
+  `screen ready|setup|info`, `display test-pattern`. M4 later adds the network
+  listener to the same application.
+- [ ] **M2-14** Ready-dialogue sequence per D3: show, wait five seconds after
+  the refresh completes, restore the photo. A button press during the dialogue
+  goes straight to the requested photo.
+- [ ] **M2-15** Measure on the Zero W: ingest time for a 12-megapixel JPEG,
+  peak memory, button press to refresh start. Record in `hardware.md`.
+- [ ] **M2-16** Settle O4 with the measurements from M1-06 and M2-15.
+- [ ] **M2-17 (hands)** Visual validation, recorded in
+  `brain/validation/display.md`: colour bars, gradients, a portrait with skin
+  tones, black text, landscape and portrait sources, cover and contain, twenty
+  refreshes in a row for ghosting. Tune default tone settings. User signs off.
+
+*Done when:* with the daemon installed from the `.deb`, photos added with the
+CLI appear correctly on the panel, the Inky buttons cycle them, and the user
+has signed the display checklist.
+
+#### M3. Power lifecycle
+
+- [ ] **M3-01** Witty Pi driver: register map, BCD conversion, verified writes
+  with retry, detection by firmware ID, and a simulator. Unit tests.
+- [ ] **M3-02** Start-up, hardware stage: detect the board, set the system
+  clock from the RTC when the RTC is valid, read the wake reason, send SYS_UP
+  as established in G1, clear alarms and alarm flags (D2).
+- [ ] **M3-03** Lifecycle state machine as pure code: booting, starting
+  services, ready, awake, shutting down. Idle timer, activity sources,
+  keep-awake leases. Unit tests for every transition.
+- [ ] **M3-04** Shutdown sequence: refuse new jobs, let a running refresh
+  finish (cutting power mid-refresh can leave the panel in a fault state),
+  write network time to the RTC, close the database, save the session log,
+  power off.
+- [ ] **M3-05** Witty Pi switch while running: a falling edge on GPIO4
+  requests power-off. Ignore the line while it settles after boot.
+- [ ] **M3-06** Stay-awake controls (T11): a setting, a flag file on the boot
+  partition that can be created from any computer, and
+  `clei-framectl keep-awake`. Power backend `none` when no Witty Pi is found.
+- [ ] **M3-07** Supply monitoring: expose voltage and current in status; set
+  the low-voltage threshold; show a low-battery note on the ready dialogue.
+  Only if M1-07 shows the readings mean something on the Mini.
+- [ ] **M3-08** Persistent session log: the last few wake sessions, size
+  capped.
+- [ ] **M3-09** Start-up time: start before the network is up, import heavy
+  modules after the hardware stage, trim services listed in M1-15. Record
+  before and after in `hardware.md`.
+- [ ] **M3-10 (hands)** Soak test, twenty wake cycles: press, ready dialogue,
+  change photo with a button, idle power-off. No missed refresh, no failed
+  power cut, clock still right.
+
+*Done when:* without any network the frame wakes on the switch, shows the
+ready dialogue, changes photos on the Inky buttons, powers itself off, and can
+be held awake for development.
+
+#### M4. HTTP API, discovery, pairing, Wi-Fi (gate G2)
+
+- [ ] **M4-01** Write `api/openapi.yaml` version 1: the endpoints in 4.3, the
+  error model, and the compatibility rule (additive changes only within
+  `/v1`).
+- [ ] **M4-02** `brain/security.md`: threat model, pairing protocol, token
+  storage, encryption of secrets, and a recommendation on O6. User reviews.
+- [ ] **M4-03** Network listener: port from settings (default 8080), request
+  log, body size limits, upload streamed to disk, error handlers, activity
+  feeding the idle timer.
+- [ ] **M4-04** Contract tests: each route's responses validated against the
+  spec; spec lint in CI.
+- [ ] **M4-05** Routes: info, status, settings.
+- [ ] **M4-06** Routes: photos and jobs.
+- [ ] **M4-07** Routes: display.
+- [ ] **M4-08** Routes: power, logs, clock.
+- [ ] **M4-09** Pairing: pairing window, code and QR on the panel, token
+  issue, client list and revoke, authentication on every other route, attempt
+  limiting.
+- [ ] **M4-10** mDNS: `_clei-frame._tcp` with TXT records for ID, API version,
+  package version, name and paired state; address record for
+  `<hostname>.local`; re-announce when the address or name changes.
+- [ ] **M4-11** Hostname: apply `eink-<short id>` on first start; validate and
+  apply an override from settings, including DietPi's own record of the
+  hostname.
+- [ ] **M4-12** Wi-Fi backends (T9): status, scan, set credentials and
+  country. Changes are applied with automatic rollback if the new network
+  does not come up or no client confirms. ifupdown backend, then
+  NetworkManager backend, plus a fake for tests.
+- [ ] **M4-13** Routes: Wi-Fi.
+- [ ] **M4-14** Simulator mode: `clei-frame --sim` runs the whole daemon on
+  the dev machine and in CI.
+- [ ] **M4-15** Bruno collection in `api-tests/`: generated once from the
+  spec, then maintained by hand. Environments `sim` and `pi`. Assertions on
+  every request and chained flows (pair, upload, show, delete). CI runs it
+  against the simulator.
+- [ ] **M4-16 (hands)** Validation on the real frame, recorded in
+  `brain/validation/backend.md`: full Bruno run; uploads of several formats,
+  sizes and orientations checked on the panel; Wi-Fi change and rollback;
+  pairing and revocation; hostname override; discovery from another machine;
+  power-off through the API.
+
+**Gate G2 (D11).** The Bruno suite passes against the real frame, and the user
+has signed both validation records (`display.md`, `backend.md`). Phase B does
+not start before this.
+
+#### M5. BLE transport
+
+- [ ] **M5-01** Write `api/ble-protocol.md`: UUIDs, advertising payload,
+  framing, acknowledgement and resume, mapping to the API, session security,
+  limits, version negotiation.
+- [ ] **M5-02** Spike on the Zero W: minimal GATT server on `dbus-fast`;
+  connect from the dev machine with bleak; measure throughput with and
+  without write responses. Confirms or reopens T6.
+- [ ] **M5-03** Bluetooth prerequisites in the package: the address fix from
+  M1-14, BlueZ settings, service ordering.
+- [ ] **M5-04** Framing library as pure Python with test vectors in
+  `api/ble-test-vectors.json`.
+- [ ] **M5-05** GATT server and the tunnel into the application; session
+  authentication; activity and transfers feeding the idle timer.
+- [ ] **M5-06** `tools/ble_client.py`: run any API call or upload a photo
+  over BLE from the dev machine.
+- [ ] **M5-07 (hands)** Provision a frame that has no Wi-Fi, over BLE only:
+  pair, scan networks, set credentials, see it appear on the LAN.
+- [ ] **M5-08** Photo upload over BLE with resume after a dropped connection.
+  Measure a panel-sized JPEG on the Zero W and fix the size the app should
+  send.
+- [ ] **M5-09** Wi-Fi and BLE active together on the shared radio: check for
+  stalls.
+
+*Done when:* using only BLE from the dev machine, a frame with no Wi-Fi is
+provisioned and displays an uploaded photo.
+
+#### M6. Release engineering
+
+- [ ] **M6-01** Package hardening: lintian clean or with written overrides;
+  install, upgrade (data and settings kept), remove, purge all tested;
+  systemd sandboxing directives (T10).
+- [ ] **M6-02 (hands)** Install test on Raspberry Pi OS 13 Lite, which
+  exercises the NetworkManager backend. Needs a second SD card.
+- [ ] **M6-03** Image spike: reproduce the way DietPi builds its own
+  preinstalled editions (first-run setup performed inside a container at build
+  time, then marked so the first real boot only finalises) for ARMv6 under
+  emulation. Document it in `image/README.md`.
+- [ ] **M6-04** `image/build.sh`: pinned and verified base image, presets in
+  `dietpi.txt`, the `.deb` and its dependencies installed at build time,
+  `clei-frame-setup` applied, clean-up of logs, caches, host keys and machine
+  ID, shrink, compress, checksum.
+- [ ] **M6-05** First boot of a flashed card: unique ID and hostname,
+  filesystem resize, new host keys, setup screen appears. Pre-seeding Wi-Fi
+  through `dietpi-wifi.txt` still works.
+- [ ] **M6-06** Image security (O5): no default password usable over the
+  network; SSH off unless enabled by a file on the boot partition; a `-dev`
+  variant with SSH on.
+- [ ] **M6-07 (hands)** ARMv6 image: flash a spare card, boot the dev board,
+  provision over BLE, push a photo.
+- [ ] **M6-08 (hands)** ARMv8 image on the Zero 2 WH, including a rerun of the
+  G1 cycle test on that board.
+- [ ] **M6-09** Release workflow: a version tag builds the `.deb`, both
+  images and checksums and attaches them to a GitHub Release.
+- [ ] **M6-10** User documentation: assembly notes from G1, flashing,
+  installing the `.deb` on an existing system, troubleshooting.
+
+*Done when:* a tagged GitHub Release carries the `.deb` and two images, and a
+freshly flashed card has passed M6-07.
+
+### Phase B: companion app
+
+Starts only after gate G2. Detailed tasks are refined when the phase begins,
+against the API and BLE contracts as they then stand.
+
+#### M7. App foundation and LAN path
+
+- [ ] **M7-01** Settle O7 (Mac, iPhone, Apple developer account). The current
+  dev machine is Linux and cannot build the iOS or macOS apps.
+- [ ] **M7-02** Scaffold `app/`: shared module, Compose Multiplatform UI
+  module, iOS wrapper, version catalog, lint, CI builds for Android and
+  desktop on Linux and for iOS on a macOS runner.
+- [ ] **M7-03** Time-boxed spikes: Kable scanning and connecting from a
+  packaged JVM app on macOS, including the Bluetooth permission; dns-sd-kt
+  discovery on all three platforms. Confirms or reopens T13.
+- [ ] **M7-04** API client matching `api/openapi.yaml`, tested in CI against
+  the simulator backend.
+- [ ] **M7-05** Discovery: browse mDNS, list frames by ID and name, manual
+  address entry.
+- [ ] **M7-06** Pairing: scan the QR on Android and iOS, type the code
+  anywhere; token kept in the platform's secure storage.
+- [ ] **M7-07** Dashboard: status, current photo, keep the frame awake while
+  the app is in front, power off.
+- [ ] **M7-08** Library: thumbnails, add from gallery or files, crop to the
+  frame's aspect ratio, upload with progress, delete, reorder, show now.
+- [ ] **M7-09** Settings: name and hostname, orientation, fit, idle timeout,
+  Wi-Fi.
+- [ ] **M7-10** Sleeping-frame experience: tell the user to press the switch;
+  queue changes and deliver them on the next connection.
+
+*Done when:* on Android, iOS and macOS, over the LAN, a user can pair, upload,
+show and manage photos.
+
+#### M8. App BLE path
+
+- [ ] **M8-01** BLE scan merged with LAN results by device ID; choose the LAN
+  when available, BLE otherwise.
+- [ ] **M8-02** Kotlin framing implementation passing
+  `api/ble-test-vectors.json`.
+- [ ] **M8-03** BLE tunnel as a Ktor engine, with session security.
+- [ ] **M8-04** First-time setup: find an unprovisioned frame, pair, set up
+  Wi-Fi, switch to the LAN.
+- [ ] **M8-05** Photo upload over BLE: downsize to panel resolution,
+  progress, resume.
+- [ ] **M8-06** Permission flows and failure states on each platform.
+
+*Done when:* a freshly flashed frame is set up and loaded with a photo from
+each platform, with no SSH.
+
+#### M9. App release
+
+- [ ] **M9-01** Signing and distribution for each platform (store, TestFlight,
+  direct download; macOS notarisation).
+- [ ] **M9-02** App release workflow.
+- [ ] **M9-03** User guide and an end-to-end acceptance checklist run by the
+  user.
+
+---
+
+## 6. Risks
+
+| Risk | Effect | Response |
+| --- | --- | --- |
+| Panel does not refresh with the Witty Pi attached | No product on this hardware | M1 first; software options, then O3 (hardware change) |
+| Shared GPIO17 breaks SYS_UP or BUSY | Battery drain or unreliable refresh | M1-09; reroute BUSY if needed |
+| Power not cut after shutdown | Battery drain | M1-08, M1-09, soak test M3-10 |
+| Ready dialogue makes every wake slow | Poor experience, more battery per wake | Measure in M1-06; O4; LED as alternative |
+| Zero W too slow for ingest or start-up | Sluggish frame | T1, T5; budgets recorded in M2-15 and M3-09 |
+| BLE throughput on the Zero W | Uploads over BLE take about a minute | Downsize in the app; resume; measure in M5-08 |
+| Hand-written BLE layer on BlueZ misbehaves | Unreliable fallback path | Spike M5-02 before committing |
+| DietPi preinstalled-image procedure is brittle | No offline first boot | Spike M6-03; fall back to DietPi's own build script |
+| Remote session lost when the frame powers off | Stalled development | Stay-awake controls M3-06; flag file works from the SD card |
+| JVM Bluetooth on macOS | No macOS BLE | Spike M7-03; fallback in T13 |
+| No Apple hardware available | iOS and macOS untested | O7 before M7 |
+
+## 7. Working rules for this plan
+
+- Tick a task in the same commit that completes it.
+- When a task turns out to be several, split it here before starting.
+- A measurement or surprise goes in `hardware.md`; a choice goes in
+  `decisions.md`. The plan links to them and does not duplicate them.
+- Do not start a milestone past a gate that has not been met.
