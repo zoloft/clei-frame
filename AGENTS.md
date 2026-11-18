@@ -10,9 +10,10 @@ image builder, and later a Kotlin Multiplatform companion app.
 1. Read the status table at the top of `brain/plan.md`. It names the next task
    and anything blocking it.
 2. Read `brain/decisions.md`. User decisions (D) are requirements. Technical
-   decisions (T) say when they may be reopened. Open questions (O) need the
-   user.
-3. Read `brain/hardware.md` before touching anything that involves the board.
+   decisions (T) say when they may be reopened.
+3. Read `brain/open-questions.md`. Open questions (O) need the user's answer
+   or a measurement; do not decide them alone.
+4. Read `brain/hardware.md` before touching anything that involves the board.
 
 ## Current state
 
@@ -24,7 +25,8 @@ plan creates them. Update this file when that changes (task M0-08).
 | Path | Content |
 | --- | --- |
 | `brain/plan.md` | Milestones, tasks, gates, risks |
-| `brain/decisions.md` | Decision log and open questions |
+| `brain/decisions.md` | Decision log |
+| `brain/open-questions.md` | Questions waiting for the user or for a measurement, and resolved ones |
 | `brain/hardware.md` | Board audit, pin map, known hardware problems, experiment log |
 | `brain/validation/` | Signed-off validation records (created in M2 and M4) |
 
@@ -53,9 +55,10 @@ ssh dietpi@192.168.1.71
 
 ### Rules for the board
 
-- Ask the user before anything marked **(confirm)** in the plan: purging
-  packages, editing `/boot/firmware/config.txt`, changing network
-  configuration, rebooting into a new boot configuration.
+- Ask the user before anything marked **(confirm)** in the plan: editing
+  `/boot/firmware/config.txt`, changing network configuration, removing
+  packages, rebooting into a new boot configuration. The one standing
+  approval is purging the old `clei-frame 0.2.0` package (decision D14).
 - Tasks marked **(hands)** need the user at the frame. Prepare everything
   first, then ask once.
 - Never change Wi-Fi settings on the board without a tested way back. It is
@@ -72,8 +75,8 @@ ssh dietpi@192.168.1.71
 - **Never commit** Wi-Fi credentials, tokens, pairing codes, or build outputs
   (`.deb`, images).
 - **Record as you go:** measurements and surprises in `brain/hardware.md`,
-  choices in `brain/decisions.md`. Supersede old decisions; do not rewrite
-  them.
+  choices in `brain/decisions.md`, anything that needs the user's answer in
+  `brain/open-questions.md`. Supersede old decisions; do not rewrite them.
 - **Dependencies:** the backend may only use Python packages available in
   Debian 13 (trixie), plus the two vendored libraries named in decision T3. Do
   not add FastAPI (decision T1).
