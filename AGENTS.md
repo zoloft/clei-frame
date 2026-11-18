@@ -17,11 +17,34 @@ image builder, and later a Kotlin Multiplatform companion app.
 
 ## Current state
 
-Planning only. There is no code, no Makefile and no CI yet; milestone M0 in the
-plan creates them. Update this file when that changes (task M0-08).
+Milestone M0 (repository foundation) is complete. The backend is an empty
+package with a working build, test and CI loop; M1 (hardware bring-up) is next
+and needs the user at the frame.
 
 The remote is `git@github.com:zoloft/clei-frame.git` (private). Work happens
 on `main`.
+
+## Routine commands
+
+Everything goes through the `Makefile`. Nothing runs on the host Python; every
+target executes inside the Debian 13 development container, which carries the
+same libraries the frame will run.
+
+| Command | What it does |
+| --- | --- |
+| `make` | List targets |
+| `make container` | Build or rebuild the development container |
+| `make check` | Lint and unit tests; what CI runs |
+| `make lint`, `make format` | Check, or apply, formatting and lint fixes |
+| `make test`, `make types` | Unit tests, type check |
+| `make logs`, `make pi` | Follow the daemon log, open a shell on the frame |
+| `make deb`, `make deploy`, `make hil`, `make api-test`, `make image` | Placeholders that fail with the task number until that milestone lands |
+
+The container is the only supported way to run the backend's tests. If a
+command needs a new library, add the Debian package to
+`backend/apt-dependencies.txt` and rebuild the container; it fails loudly if
+the list and the imports disagree.
+
 
 ## Repository map
 
@@ -32,8 +55,10 @@ on `main`.
 | `brain/open-questions.md` | Questions waiting for the user or for a measurement, and resolved ones |
 | `brain/hardware.md` | Board audit, pin map, known hardware problems, experiment log |
 | `brain/validation/` | Signed-off validation records (created in M2 and M4) |
+| `backend/` | Backend package, dependency list, tests |
+| `devcontainer/` | The Debian 13 container used for development, tests and CI |
 
-The planned layout for code (`backend/`, `api/`, `api-tests/`, `image/`,
+The planned layout for the code that follows (`api/`, `api-tests/`, `image/`,
 `tools/`, `app/`) is described in section 4.1 of the plan.
 
 ## The development board
@@ -82,7 +107,10 @@ ssh dietpi@192.168.1.71
   `brain/open-questions.md`. Supersede old decisions; do not rewrite them.
 - **Dependencies:** the backend may only use Python packages available in
   Debian 13 (trixie), plus the two vendored libraries named in decision T3. Do
-  not add FastAPI (decision T1).
+  not add FastAPI (decision T1). Runtime packages go in
+  `backend/apt-dependencies.txt`; that file is the single source of truth for
+  both the container and the `.deb`. Development-only tools (ruff) are the
+  exception and must never be imported by the backend.
 - **Layering:** `domain/` and `imaging/` stay free of hardware and network
   imports; every hardware or system dependency has a simulator.
 - **Gates:** do not start work beyond a gate (G1, G2) that has not been met.

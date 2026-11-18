@@ -3,8 +3,8 @@
 | | |
 | --- | --- |
 | Last updated | 2026-11-19 |
-| Current position | Planning finished and pushed to `zoloft/clei-frame`. No code exists yet. |
-| Next task | M0-03 |
+| Current position | M0 complete: repository, backend skeleton, dev container, Makefile and CI. No hardware code yet. |
+| Next task | M1-01 (needs the user at the frame for the rest of M1) |
 | Blocked on | Nothing |
 
 Keep this table current: it is the first thing read when work resumes.
@@ -116,6 +116,7 @@ clei-frame/
 ├── README.md                  user-facing overview (M0)
 ├── LICENSE                    MIT (D13)
 ├── Makefile                   single entry point for every routine action (M0)
+├── devcontainer/              Debian 13 container for development, tests and CI
 ├── brain/                     plan, decisions, open questions, hardware notes,
 │                              validation records
 ├── api/
@@ -237,18 +238,18 @@ Baseline to be turned into a reviewed design in M4-02:
   `.gitignore`.
 - [x] **M0-02** Add the MIT `LICENSE` (D13). Create the private repository
   `zoloft/clei-frame` with `gh` and push `main` (D12).
-- [ ] **M0-03** `README.md`: what the project is, hardware list, pointers to
+- [x] **M0-03** `README.md`: what the project is, hardware list, pointers to
   `brain/`.
-- [ ] **M0-04** Backend skeleton: `backend/pyproject.toml`, package
+- [x] **M0-04** Backend skeleton: `backend/pyproject.toml`, package
   `clei_frame`, version defined in one place, ruff and pytest configuration,
   one trivial test.
-- [ ] **M0-05** Development container: `debian:trixie` plus the same
+- [x] **M0-05** Development container: `debian:trixie` plus the same
   `python3-*` packages the `.deb` depends on. Tests and builds run in it.
-- [ ] **M0-06** `Makefile` with `lint`, `test`, `deb`, `deploy`, `logs`,
+- [x] **M0-06** `Makefile` with `lint`, `test`, `deb`, `deploy`, `logs`,
   `hil`, `api-test`, `image`. Targets that have nothing to do yet fail with a
   clear message.
-- [ ] **M0-07** `ci.yml`: lint and unit tests in the container on every push.
-- [ ] **M0-08** Update `AGENTS.md` with the real commands.
+- [x] **M0-07** `ci.yml`: lint and unit tests in the container on every push.
+- [x] **M0-08** Update `AGENTS.md` with the real commands.
 
 *Done when:* `make lint test` passes locally and in CI.
 
