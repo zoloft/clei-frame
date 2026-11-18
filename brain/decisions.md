@@ -2,8 +2,8 @@
 
 One entry per decision. "Owner" says who made the call: **user** decisions are
 requirements; **agent** decisions are technical choices made during planning
-and can be reopened if the listed trigger occurs. Add new entries at the
-bottom; never rewrite an old entry, supersede it.
+and can be reopened if the listed trigger occurs. Add new entries at the end
+of their section; never rewrite an old entry, supersede it.
 
 ## Product decisions (user, 2026-11-19)
 
@@ -20,6 +20,11 @@ bottom; never rewrite an old entry, supersede it.
 | D9 | Default hostname is `eink-<first 8 hex digits of the device UUID>`. The app may override it. The full UUID is published over mDNS and BLE. |
 | D10 | Deliverables: a Debian package installable on any Raspberry Pi, and a flashable DietPi-based image with the package preinstalled. |
 | D11 | Order of work: the backend is validated over HTTP and photo display is validated on the panel before any companion app work starts. |
+| D12 | The repository is `zoloft/clei-frame` on GitHub, private for now. |
+| D13 | The project is licensed under MIT. |
+| D14 | The `clei-frame 0.2.0` prototype may be purged from the development board without asking again. |
+| D15 | The user will be at the frame for tasks that need hands on the hardware. |
+| D16 | A Mac and an iPhone are available for app development. There is no Apple developer account yet; anything that needs one (TestFlight, App Store, notarisation) waits. |
 
 ## Technical decisions (agent, 2026-11-19)
 
@@ -120,14 +125,7 @@ Photo library and run-time state live in one SQLite file so a power cut cannot
 leave a half-written manifest. Settings resolve as: built-in defaults, then
 `/etc/clei-frame/config.toml`, then values changed through the API.
 
-## Open decisions
+## Open questions
 
-| ID | Question | Needed by |
-| --- | --- | --- |
-| O1 | GitHub owner, repository name, public or private | M0 |
-| O2 | Licence | M0, before the repository is public |
-| O3 | Whether a hardware change (rerouting the Inky BUSY line) is acceptable if M1 shows it is needed | M1 gate |
-| O4 | Whether the "ready" dialogue stays as specified once its real cost is measured (two full refreshes per wake) | M2 |
-| O5 | Whether release images ship with SSH disabled | M6 |
-| O6 | Whether HTTP on the LAN needs TLS in the first release, or bearer tokens over plain HTTP are acceptable | M4 security design |
-| O7 | Access to a Mac, an iPhone and an Apple developer account for building and testing the iOS and macOS apps | M7 |
+Open and resolved questions are tracked in
+[`open-questions.md`](open-questions.md).
