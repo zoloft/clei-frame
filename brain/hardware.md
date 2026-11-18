@@ -1,0 +1,187 @@
+# Hardware notes
+
+Facts about the hardware and the development board. Each entry says whether it
+was **measured** on the board, **reported** by a third party, or is still
+**unknown**. Update this file whenever an experiment in the plan produces a
+result.
+
+## Development board (audited 2026-11-18, read-only)
+
+Reached with `ssh dietpi@192.168.1.71` (key login, passwordless `sudo`).
+
+| Item | Value | Status |
+| --- | --- | --- |
+| Board | Raspberry Pi Zero W Rev 1.1 (BCM2835, revision `9000c1`), **not** a Zero 2 W | measured |
+| CPU / RAM | ARMv6, 1 core, 475 MB RAM | measured |
+| OS | DietPi 9.20.1, Raspbian 13 (trixie), `armhf`, kernel `6.12.62+rpt-rpi-v6` | measured |
+| Python | 3.13.5, no `pip` | measured |
+| Storage | 59 GB SD card, 2.7 GB used | measured |
+| Boot time | 42 s (4 s kernel + 38 s userspace) | measured |
+| Wi-Fi | `wlan0` managed by ifupdown + `wpa_supplicant.conf`. NetworkManager is installed but leaves `wlan0` unmanaged | measured |
+| SSH server | Dropbear | measured |
+| mDNS daemon | none (avahi is not installed) | measured |
+| Logs | DietPi RAM log: the journal is lost at every power-off | measured |
+| Clock | system clock only; no kernel RTC device | measured |
+| I2C bus 1 | `0x08` (Witty Pi 4 Mini MCU) and `0x50` (Inky EEPROM) both answer | measured |
+| SPI | `/dev/spidev0.0` present | measured |
+| UART | `enable_uart=0`; no `/dev/serial*`, `/dev/ttyS0` or `/dev/ttyAMA0` | measured |
+| Bluetooth | BlueZ 5.82, `hci0` up, **address `AA:AA:AA:AA:AA:AA`** (placeholder) | measured |
+| `dietpi` user groups | only `dietpi` (not in `spi`, `i2c`, `gpio`) | measured |
+
+`/boot/firmware/config.txt` (non-comment lines):
+
+```
+hdmi_blanking=1
+disable_overscan=1
+gpu_mem_256=16
+gpu_mem_512=16
+gpu_mem_1024=16
+disable_splash=1
+dtparam=audio=off
+dtparam=i2c_arm=on
+dtparam=spi=on
+enable_uart=0
+dtparam=sd_poll_once
+temp_limit=65
+initial_turbo=20
+dtoverlay=i2c1
+dtoverlay=i2c1-pi5
+dtoverlay=spi0-0cs
+```
+
+### Python import cost on the Zero W (measured, warm cache)
+
+| Import | Time |
+| --- | --- |
+| bare interpreter | 0.3 s |
+| `fastapi, uvicorn` | 15.5 s |
+| `starlette.applications, starlette.routing, uvicorn` | 3.9 s |
+| `uvicorn` | 2.9 s |
+| `pydantic` | 1.0 s |
+| `numpy, PIL.Image` | 2.9 s |
+| `dbus_fast.aio` | 2.1 s |
+| `zeroconf.asyncio` | 2.2 s |
+| `smbus2, spidev, gpiod` | 1.2 s |
+
+These numbers are why the backend uses Starlette and not FastAPI.
+
+### Legacy package found on the board
+
+`clei-frame 0.2.0` (maintainer "Spec Kitty", built 2026-01-27) is installed and
+running as `clei-frame.service` on port 8000. Its source is not in this
+repository. It is a prototype and is replaced, not extended:
+
+- Installs a top-level Python package named `src`, plus `bless`, `inky`,
+  `gpiodevice`, an `examples` directory and stray `README.md`/`LICENSE` files,
+  straight into `/usr/lib/python3/dist-packages`.
+- Witty Pi control is a stub: `request_shutdown()` only logs, voltage and
+  temperature return `0.0`.
+- Wi-Fi provisioning calls `nmcli`, which cannot work because ifupdown owns
+  `wlan0`.
+- The mDNS name is a new random ID on every start.
+- No authentication on HTTP or BLE. BLE UUIDs sit in the Bluetooth SIG base
+  range.
+- Keeps one image; every upload deletes the previous one.
+- Leftovers not owned by the package: `/opt/clei-frame/venv`,
+  `/var/lib/clei-frame/images`.
+
+A copy of its Python sources was read for reference only. Nothing on the board
+has been changed.
+
+## Target hardware
+
+| Part | Notes |
+| --- | --- |
+| Raspberry Pi Zero W (dev board) | ARMv6, Bluetooth 4.1 (no data length extension, so BLE transfers are slow) |
+| Raspberry Pi Zero 2 WH (second target) | ARMv8, 4 cores, Bluetooth 4.2. Not yet connected or tested |
+| Pimoroni Inky Impression 13.3" | Spectra 6, 1600×1200, controller EL133UF1 (two controllers, one per half) |
+| UUGear Witty Pi 4 Mini | Power switch, RTC, temperature sensor behind one I2C device at `0x08` |
+
+## Pin map (BCM numbering)
+
+| GPIO | Inky Impression 13.3" | Witty Pi 4 Mini |
+| --- | --- | --- |
+| 2, 3 | I2C (EEPROM `0x50`) | I2C (MCU `0x08`) |
+| 4 | | Switch line: button and MCU pull it low |
+| 5 | Button A | |
+| 6 | Button B | |
+| 10, 11 | SPI MOSI, SCLK | |
+| 13 | LED | |
+| 14 (TXD) | | Monitored: must be high while running, low after halt |
+| 16 | Chip select 1 | |
+| **17** | **BUSY (panel drives it: high idle, low while busy)** | **SYS_UP (Pi pulses it after boot)** |
+| 22 | Data/command | |
+| 24 | Button D | |
+| 25 | Button C (GPIO 16 on smaller panels) | |
+| 26 | Chip select 0 | |
+| 27 | Reset | |
+
+Sources: `inky/inky_el133uf1.py` and `examples/spectra6/{buttons,led}.py` in
+[pimoroni/inky](https://github.com/pimoroni/inky); Witty Pi 4 Mini user manual
+section 15.3; `Software/wittypi/utilities.sh` and `daemon.sh` in
+[uugear/Witty-Pi-4](https://github.com/uugear/Witty-Pi-4).
+
+## Witty Pi 4 Mini behaviour (reported, to be confirmed in M1)
+
+- **Power-on:** tapping the switch while the Pi is off makes the firmware power
+  the Pi.
+- **SYS_UP:** the stock daemon drives GPIO17 high-low-high-low at 100 ms steps,
+  then returns it to input. Only after this does the firmware watch TXD.
+- **Power-off:** after SYS_UP, when TXD stays low (system halted) the firmware
+  cuts power after the "power cut delay" (register 21, default 7 s).
+- **Switch while running:** the switch shorts GPIO4 to ground. The stock daemon
+  reacts by shutting down. A long hold forces a power cut in firmware.
+- **UART:** the stock installer adds `dtoverlay=miniuart-bt`, which moves
+  Bluetooth to the mini-UART. That hurts Bluetooth and should be avoided if TXD
+  can be provided another way.
+- **Registers used by this project** (decimal index): 0 firmware ID, 1–2 input
+  voltage, 3–4 output voltage, 5–6 output current, 11 reason for last action
+  (1 alarm 1, 2 alarm 2, 3 button, 4 low voltage), 12 firmware revision,
+  19 low-voltage threshold, 21 power cut delay, 27–31 alarm 1 (startup),
+  32–36 alarm 2 (shutdown), 39–40 alarm flags, 50 temperature, 58–64 RTC time
+  (BCD).
+
+## Known problems with this hardware combination
+
+### 1. GPIO17 is used by both boards
+
+The Inky drives BUSY on GPIO17; the Witty Pi expects SYS_UP pulses from the Pi
+on the same pin. Driving SYS_UP therefore fights the panel's output for about
+200 ms, and BUSY activity may be misread by the Witty Pi firmware. One user
+reports rerouting BUSY to GPIO19 with a cut pin and a jumper wire. The inky
+driver accepts a `busy_pin` argument, so a reroute needs no library patch.
+
+### 2. Panel may not refresh at all with a Witty Pi attached
+
+Several independent reports (2025–2026), on Pi Zero W and Zero 2 W, describe
+the 13.3" panel being detected over I2C but never refreshing when a Witty Pi 4
+is stacked or supplies power, while the same parts work on a Pi 4:
+
+- <https://forums.pimoroni.com/t/inky-impression-13-3-witty-pi-raspberry-pi-zero-w2-not-working/28495>
+  (fixes claimed: lower SPI clock; reroute BUSY. The SPI fix was later called
+  inconsistent by its author.)
+- <https://github.com/pimoroni/inky/issues/282> (Zero W: refresh fails as soon
+  as the Witty Pi's I2C lines are connected)
+- <https://www.uugear.com/forums/technial-support-discussion/witty-pi-4-l3v7-inky-impression-13-3-panel-never-refreshes-when-the-pi-is-powered-through-witty-pi/>
+  (Zero W: refresh works only when the Witty Pi is unpowered)
+
+**Unknown for this board:** whether the panel refreshes in the current stack.
+The legacy service logged a successful EEPROM detection, which proves I2C only.
+This is the first thing M1 tests.
+
+### 3. inky driver versions
+
+`inky` 2.4.0 and older read BUSY with the wrong polarity on the EL133UF1 and
+return about 19 s before the refresh finishes. Use 2.6.0 or newer. A full
+refresh takes roughly 19–30 s by third-party measurement; unmeasured here.
+
+### 4. Bluetooth address placeholder
+
+`hci0` reports `AA:AA:AA:AA:AA:AA`. Every frame would share that address.
+Cause not yet investigated.
+
+## Experiment log
+
+Record M1 results here: date, setup, command, observation, conclusion.
+
+_No experiments run yet._
