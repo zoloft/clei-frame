@@ -1,0 +1,42 @@
+# Runtime dependencies, installed with apt.
+#
+# One package per line, blank lines and lines starting with '#' ignored. This
+# file is the single source of truth: the development container installs it,
+# and the Debian package will build its Depends field from it.
+#
+# Every entry must exist in Debian 13 (trixie), so that the .deb installs
+# offline on a Raspberry Pi with no compiler. See decision T3 in
+# brain/decisions.md.
+
+python3
+
+# Web server. Starlette, not FastAPI: see decision T1.
+python3-starlette
+python3-uvicorn
+python3-pydantic
+
+# Imaging.
+python3-numpy
+python3-pil
+
+# Hardware: SPI, I2C, GPIO.
+python3-spidev
+python3-smbus2
+python3-libgpiod
+
+# Bluetooth peripheral over BlueZ D-Bus. See decision T6.
+python3-dbus-fast
+
+# Network: mDNS advertisement and system integration.
+python3-zeroconf
+
+# Pairing secrets and the setup QR code.
+python3-cryptography
+python3-qrcode
+
+# Settings and small files.
+python3-tomli-w
+python3-yaml
+
+# Rendering text on the panel (the image ships no fonts).
+fonts-dejavu-core

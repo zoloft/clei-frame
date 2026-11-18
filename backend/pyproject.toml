@@ -1,0 +1,79 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "clei-frame"
+dynamic = ["version"]
+description = "Backend for a battery-powered e-ink photo frame"
+readme = { file = "../README.md", content-type = "text/markdown" }
+requires-python = ">=3.13"
+license = "MIT"
+authors = [{ name = "zoloft" }]
+classifiers = [
+  "Private :: Do Not Upload",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Multimedia :: Graphics :: Display",
+]
+
+# Runtime dependencies are not declared here on purpose: they are Debian
+# packages, listed in apt-dependencies.txt, because the backend is installed
+# from a .deb and never from PyPI. See decision T3.
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.dynamic]
+version = { attr = "clei_frame.__version__" }
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra --strict-markers --strict-config -m 'not hil'"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+  "hil: needs the physical frame; deselected unless asked for",
+  "slow: takes more than a few seconds",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+  "E", "F", "W",   # pycodestyle and pyflakes
+  "I",             # import order
+  "B",             # bugbear
+  "UP",            # pyupgrade
+  "SIM",           # simplify
+  "RUF",           # ruff-specific
+  "ASYNC",         # async pitfalls
+  "S",             # bandit
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert and use literals freely.
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+python_version = "3.13"
+files = ["src", "tests"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+warn_unreachable = true
+check_untyped_defs = true
+
+# Libraries that ship no type information, or whose stubs would pull in
+# packages the backend is not allowed to depend on.
+[[tool.mypy.overrides]]
+module = ["spidev.*", "smbus2.*", "qrcode.*", "inky.*", "gpiodevice.*"]
+ignore_missing_imports = true
