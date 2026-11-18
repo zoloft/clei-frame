@@ -3,8 +3,8 @@
 | | |
 | --- | --- |
 | Last updated | 2026-11-19 |
-| Current position | Planning finished. No code exists yet. |
-| Next task | M0-02 |
+| Current position | Planning finished and pushed to `zoloft/clei-frame`. No code exists yet. |
+| Next task | M0-03 |
 | Blocked on | Nothing |
 
 Keep this table current: it is the first thing read when work resumes.
@@ -235,7 +235,7 @@ Baseline to be turned into a reviewed design in M4-02:
 
 - [x] **M0-01** Initialise git; add `brain/` documents, `AGENTS.md`,
   `.gitignore`.
-- [ ] **M0-02** Add the MIT `LICENSE` (D13). Create the private repository
+- [x] **M0-02** Add the MIT `LICENSE` (D13). Create the private repository
   `zoloft/clei-frame` with `gh` and push `main` (D12).
 - [ ] **M0-03** `README.md`: what the project is, hardware list, pointers to
   `brain/`.

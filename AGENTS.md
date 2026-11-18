@@ -20,6 +20,9 @@ image builder, and later a Kotlin Multiplatform companion app.
 Planning only. There is no code, no Makefile and no CI yet; milestone M0 in the
 plan creates them. Update this file when that changes (task M0-08).
 
+The remote is `git@github.com:zoloft/clei-frame.git` (private). Work happens
+on `main`.
+
 ## Repository map
 
 | Path | Content |
