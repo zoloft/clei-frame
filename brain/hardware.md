@@ -151,29 +151,73 @@ on the same pin. Driving SYS_UP therefore fights the panel's output for about
 reports rerouting BUSY to GPIO19 with a cut pin and a jumper wire. The inky
 driver accepts a `busy_pin` argument, so a reroute needs no library patch.
 
-### 2. Panel may not refresh at all with a Witty Pi attached
+### 2. The panel refreshes; the driver's BUSY handling is what fails
 
-Several independent reports (2025–2026), on Pi Zero W and Zero 2 W, describe
-the 13.3" panel being detected over I2C but never refreshing when a Witty Pi 4
-is stacked or supplies power, while the same parts work on a Pi 4:
+This was the project's main risk and it is resolved: the panel, the SPI bus
+and the shared GPIO17 all work. What fails is the driver's decision about when
+a refresh has finished.
 
-- <https://forums.pimoroni.com/t/inky-impression-13-3-witty-pi-raspberry-pi-zero-w2-not-working/28495>
-  (fixes claimed: lower SPI clock; reroute BUSY. The SPI fix was later called
-  inconsistent by its author.)
-- <https://github.com/pimoroni/inky/issues/282> (Zero W: refresh fails as soon
-  as the Witty Pi's I2C lines are connected)
-- <https://www.uugear.com/forums/technial-support-discussion/witty-pi-4-l3v7-inky-impression-13-3-panel-never-refreshes-when-the-pi-is-powered-through-witty-pi/>
-  (Zero W: refresh works only when the Witty Pi is unpowered)
+Measured on 2026-11-19, `tools/lab/panel_test.py`:
 
-**Unknown for this board:** whether the panel refreshes in the current stack.
-The legacy service logged a successful EEPROM detection, which proves I2C only.
-This is the first thing M1 tests.
+| Attempt | Result |
+| --- | --- |
+| Stock `inky` 2.6.0 waits | `show()` returns after 8.4 s, panel unchanged |
+| BUSY ignored, fixed 40 s wait | **panel refreshes correctly** |
+| BUSY polled in a second thread | `PermissionError` writing the DC pin, run aborts |
+| BUSY polled in the main thread | line is low at start, pulses, then **stays high from 18.6 s** |
+| Wait for BUSY to stay high for 500 ms | three consecutive refreshes, all correct |
 
-### 3. inky driver versions
+So the driver returns while the panel is still working (8.4 s into a ~19 s
+refresh), then sends the power-off command, and the panel ends up showing
+nothing. Waiting for a stable high fixes it.
 
-`inky` 2.4.0 and older read BUSY with the wrong polarity on the EL133UF1 and
-return about 19 s before the refresh finishes. Use 2.6.0 or newer. A full
-refresh takes roughly 19–30 s by third-party measurement; unmeasured here.
+**Rule for the backend:** the display adapter must not use the library's
+`_refresh_wait`. It waits for BUSY to be continuously high for at least
+500 ms after the refresh command, with a timeout, and only then powers the
+panel down. It must also read BUSY from the thread that drives SPI: polling it
+from a second thread races the driver and fails with `EPERM`.
+
+**No SPI clock change and no hardware change are needed.** O3 stays unused.
+
+Refresh time with the debounced wait, and the user's verdict:
+
+| Speed | Time to BUSY stable | `show()` total | Chosen for |
+| --- | --- | --- | --- |
+| normal | 19.5 s | 22.0 s | |
+| medium | 13.2 s | 15.9 s | |
+| fast | 8.3 s | 11.0 s | everything (D17) |
+
+The flashing through blank, black and wrong colours during a refresh is normal
+for this panel; only the final image matters.
+
+### 3. The power cut works, but the next boot did not survive
+
+Sequence that was run (`tools/lab/sysup_and_halt.py`):
+
+1. SYS_UP pulse on GPIO17, then `shutdown -h now`.
+2. SSH stopped answering after 9 s, ping shortly after.
+3. LEDs: **Pi off, Witty Pi red on, white pulsing every 4–5 s** — that pulse
+   is the documented sleep indicator, so power really was cut.
+
+Then the switch was pressed to wake it, and the frame never came back on the
+network. The LED state afterwards was: **white off, red on, Pi unpowered**. A
+10 s hold (force cut) followed by a press did not recover it; the board only
+came back once the Pi was powered from its own micro-USB port with the Witty
+Pi unpowered.
+
+**Hypothesis, not yet confirmed:** once the board has received SYS_UP it
+watches TXD (GPIO14) for the Pi's "still running" signal. On this image
+Bluetooth owns the PL011 on GPIO14, and TXD does not hold high from early
+boot, so the board concluded the Pi was off and cut power a few seconds after
+power-on. That is consistent with the reports in the Pimoroni and UUGear
+forums, and with the fact that the board ran for two hours before SYS_UP was
+ever sent.
+
+**Fix to test (M1-08):** UUGear's own configuration, `enable_uart=1` plus
+`dtoverlay=miniuart-bt`, which frees the PL011 so TXD idles high, together
+with a SYS_UP pulse sent as early as possible in boot
+(`tools/lab/lab-sysup.service`). If that holds, the cost is that Bluetooth
+runs on the mini-UART, which must then be validated for BLE throughput (M5).
 
 ### 4. Bluetooth controller needs a firmware patch
 
@@ -200,8 +244,13 @@ See decisions T15 and T16.
 The Bluetooth controller is attached to `serial0`, which on this board is the
 PL011 UART (`ttyAMA0`) on GPIO14/15. `enable_uart=0` and there is no
 `/dev/ttyS0`. The Witty Pi watches GPIO14 as its TXD signal, so the Bluetooth
-UART owns the pin the power board is listening to. This is what M1-08 and
-M1-09 must settle.
+UART owns the pin the power board is listening to, and the pin does not hold
+high from boot. This is the leading explanation for the cut-short boot in
+section 3, and M1-08 settles it.
+
+The old `inky` 2.4.0 read BUSY with the wrong polarity on this panel and
+returned about 19 s early; 2.6.0 fixed that, but its wait still returns early
+here (section 2), which is why the backend implements its own (T17).
 
 ## Bring-up findings, 2026-11-19
 
@@ -290,9 +339,15 @@ Enabled units that exist only to support a desktop or a slow network:
 
 ## Experiment log
 
-Panel experiments (M1-04 onwards) are appended here as they are run, with the
-exact command, the time reported by `panel_test.py`, and what the user saw.
+Panel and power experiments, newest last. The commands are in
+`tools/lab/` and `brain/validation/m1-hardware.md`.
 
 | Date | Setup | Command | Observed |
 | --- | --- | --- | --- |
-| 2026-11-19 | stock stack, panel not yet refreshed | `panel_test.py --no-show` | not run yet |
+| 2026-11-19 | stock stack | `panel_test.py --pattern bars` | no change; `show()` returned after 8.4 s |
+| 2026-11-19 | BUSY ignored | `panel_test.py --timed 40 --no-trace` | bars appeared, 45.4 s |
+| 2026-11-19 | BUSY monitored | `panel_test.py --monitor 50 --no-trace` | line settles high at 18.6 s and stays |
+| 2026-11-19 | BUSY debounced 500 ms | `--debounce 500 --no-trace --repeat 3` | 3/3 correct, ~22 s each |
+| 2026-11-19 | speed fast | `--speed fast --debounce 500` | correct, 11.0 s total |
+| 2026-11-19 | speed medium | `--speed medium --debounce 500` | correct, 15.9 s total |
+| 2026-11-19 | SYS_UP then halt | `sysup_and_halt.py` | SSH gone after 9 s, ping gone, Witty Pi sleep LED pulsing: **power cut** |

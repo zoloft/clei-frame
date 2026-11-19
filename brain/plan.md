@@ -275,13 +275,15 @@ top to bottom and filled in as it runs.
   `tools/lab/panel_test.py` draws colour bars and logs every BUSY transition
   with a timestamp; options for BUSY pin, SPI clock and refresh speed. The
   EEPROM reports Spectra 6, 1600x1200, display variant 21.
-- [ ] **M1-04 (hands)** Experiment: does the panel refresh in the stack as it
-  is today? Run `panel_test.py --pattern bars` and look at it.
-- [ ] **M1-05 (hands)** If not, work through: Pi powered directly with the
-  Witty Pi unpowered; lower SPI clock; ignoring BUSY with timed waits; BUSY
-  rerouted to a free GPIO. Stop at the first reliable configuration.
-- [ ] **M1-06 (hands)** Measure refresh time and judge quality at the three
-  driver speeds. This feeds O4.
+- [x] **M1-04 (hands)** Experiment: does the panel refresh in the stack as it
+  is today? No: `show()` returned after 8.4 s, panel unchanged.
+- [x] **M1-05 (hands)** Resolved without a clock change or a hardware change:
+  the panel works, but the driver returns mid-refresh. Waiting for BUSY to be
+  continuously high for 500 ms gives correct refreshes every time (T17). The
+  reported SPI-clock fix was not needed.
+- [x] **M1-06 (hands)** Measured with the debounced wait: normal 22.0 s,
+  medium 15.9 s, fast 11.0 s per refresh. The user chose fast for everything
+  (D17), so the ready dialogue costs about 11 s per refresh.
 - [x] **M1-07** `tools/lab/witty_dump.py`: read-only dump of firmware ID and
   revision, voltages, current, temperature, RTC time, last action reason,
   alarms, power cut delay. Results in `hardware.md`: firmware `0x36` rev 1,

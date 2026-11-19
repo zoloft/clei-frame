@@ -25,6 +25,7 @@ of their section; never rewrite an old entry, supersede it.
 | D14 | The `clei-frame 0.2.0` prototype may be purged from the development board without asking again. |
 | D15 | The user will be at the frame for tasks that need hands on the hardware. |
 | D16 | A Mac and an iPhone are available for app development. There is no Apple developer account yet; anything that needs one (TestFlight, App Store, notarisation) waits. |
+| D17 | Photos and screens use the panel's `fast` refresh mode (~11 s per full refresh). The quality difference was acceptable to the user. |
 
 ## Technical decisions (agent, 2026-11-19)
 
@@ -139,6 +140,19 @@ The base image marks `bluez`, `build-essential` and others as automatically
 installed. Once the old prototype was purged, `autoremove` offered to remove
 `bluez` itself. Packages the project needs are marked manual, and the build
 and documentation never call `autoremove`.
+
+### T17. The display adapter owns the refresh wait
+
+The `inky` library's own `_refresh_wait` returns part-way through a refresh on
+this panel, after which the library powers the panel down and the image is
+lost. The adapter therefore implements its own wait: after the refresh
+command, wait until BUSY has been continuously high for 500 ms, with a
+timeout, then power the panel down. BUSY must be read from the same thread
+that drives SPI; a second thread reading the same line races the driver and
+fails with `EPERM`.
+
+Measured effect: 8.4 s (wrong) versus 19.5 s at normal speed, 8.3 s at fast,
+with the image correct every time. See `hardware.md`.
 
 ## Open questions
 
