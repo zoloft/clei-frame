@@ -395,6 +395,63 @@ Enabled units that exist only to support a desktop or a slow network:
 `console-setup.service`, `keyboard-setup.service`, `fstrim.timer`,
 `fake-hwclock-save.timer`.
 
+## Battery experiments, 2026-11-19 evening
+
+Hardware: Waveshare Li-ion Battery HAT (SW6106, 14500 cell) added to the stack.
+
+### What the HAT can and cannot do
+
+- 5 V out, about 1.8 A, battery 3.7 V nominal. Its manual is explicit that it is
+  **not a UPS**: the Pi restarts when it is connected.
+- **No software control.** The only actuator is its button: one press powers
+  the outputs, a double press puts them in standby. The SW6106 has an I2C
+  interface (`0x3C`) but it is only enabled when LED4/I2C is grounded, which
+  this board does not do; `i2cdetect` shows nothing at `0x3C`.
+- **The 40 mA sleep cut-off did not fire.** With the HAT feeding the 40-pin
+  header and the Pi halted, the HAT kept its output up for minutes: the Pi's
+  red LED went out, the HAT's capacity LEDs stayed lit, and the Witty (back-fed
+  on the same rail) started its sleep blink. So a battery alone does not switch
+  the frame off.
+
+### Wiring that works without two supplies
+
+The HAT and the Witty Pi both put 5 V on the same pins, so only one may feed the
+header. The configuration used for the chain test:
+
+```
+HAT battery ── USB-A to USB-C ──> Witty USB-C ──> Pi header ──> Inky
+```
+
+with the HAT's own 40-pin 5 V pins (2 and 4) taped so it cannot feed the rail
+as well. The Witty then answers at `0x08`, holds TXD high through the
+`witty-txd` LED, and the rail measures 5.03 V.
+
+### Measured behaviour of GPIO17 with the Witty powered
+
+With the Witty powered through its USB-C and no SYS_UP pulse sent in that boot,
+GPIO17 still read **driven low** (low with both a pull-up and a pull-down), and
+the panel did not refresh. Yet the same stack worked earlier in the day with
+the Witty powered the same way, which means this is not "a powered Witty always
+clamps the line".
+
+The two states differ in that the earlier working session had never sent SYS_UP
+to that MCU. That is worth one clean experiment: power the Witty, touch nothing,
+and probe GPIO17 *before* any pulse is ever sent.
+
+### Current fault, unresolved
+
+Right now the panel's I2C EEPROM answers (`0x50`) but SPI does not reach it,
+and BUSY is held low; no refresh succeeds even at 2 MHz with a 40 s wait:
+
+- `/dev/spidev0.0` present, GPIO 9/10/11 muxed `alt0` for `20204000.spi`
+- `i2cdetect`: `0x08` (Witty) and `0x50` (panel EEPROM) only
+- rail 5.03 V, 0.02 A at idle
+- `spi-bcm2835 20204000.spi: there is not valid maps for state default` also
+  appears in boots where the panel worked, so it is noise, not the cause
+
+That combination — I2C alive, SPI silent, through two stacked connectors —
+points at a lifted SPI pin rather than a dead panel.
+
 ## Experiment log
 
 Panel and power experiments, newest last. The commands are in
