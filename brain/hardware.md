@@ -220,11 +220,13 @@ base image marks them as automatically installed, and they were only kept
 because the prototype depended on them. `bluez`, `wpasupplicant`, `ifupdown`
 and `network-manager` are now marked manual.
 
-### Lab environment (M1-03)
+### Panel and buttons (M1-03, M1-12 part 1)
 
 `~/lab-venv` with `--system-site-packages`, plus `inky` 2.6.0 and
 `gpiodevice` 0.1.0 installed with `--no-deps` (numpy, Pillow, smbus2, spidev
-and libgpiod come from apt). The EEPROM answers over I2C:
+and libgpiod come from apt).
+
+The EEPROM answers over I2C:
 
 ```
 Display: 1600x1200
@@ -233,6 +235,15 @@ PCB Variant: 10.0
 Display Variant: 21
 Time: b'2025-06-11 11:27:47.1'
 ```
+
+`tools/lab/panel_test.py --no-show` renders both test patterns without
+touching the panel, so the rendering path is known good before the first
+refresh.
+
+The four buttons are free and readable with the Witty Pi stacked: GPIO5,
+GPIO6, GPIO25 and GPIO24 all idle high (released) with a pull-up. The GPIO
+chip is `/dev/gpiochip4` on this kernel, which `gpiodevice` resolves. The
+panel has not been refreshed yet, so this says nothing about SPI.
 
 ### Witty Pi 4 Mini (M1-07)
 
