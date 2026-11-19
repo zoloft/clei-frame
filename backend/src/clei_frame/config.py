@@ -1,0 +1,106 @@
+"""Typed settings and how they are layered.
+
+Precedence, lowest first (decision T14):
+
+1. the defaults in this module,
+2. ``/etc/clei-frame/config.toml``, the Debian conffile an administrator edits,
+3. values changed through the API, which live in the database.
+
+Settings changed through the API are stored as flat dotted keys
+(``display.speed``), so that a single change does not have to rewrite a whole
+section.
+"""
+
+from __future__ import annotations
+
+import tomllib
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class FrameSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field("", description="shown in the app; empty means the hostname")
+
+
+class DisplaySettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    speed: Literal["normal", "medium", "fast"] = Field(
+        "fast", description="panel refresh mode; fast is about 11 s on a Zero W"
+    )
+    fit: Literal["cover", "contain"] = Field("cover", description="how photos fill 1600x1200")
+    tone: float = Field(
+        0.5, ge=0.0, le=1.0, description="0 pale, 1 fully saturated, before dithering"
+    )
+
+
+class PowerSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    idle_seconds: int = Field(180, ge=0, description="idle time before power off; 0 disables")
+    manage_power: bool = Field(True, description="power the frame off when idle")
+
+
+class ApiSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    port: int = Field(8080, ge=1, le=65535)
+
+
+class Settings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    frame: FrameSettings = Field(default_factory=FrameSettings)
+    display: DisplaySettings = Field(default_factory=DisplaySettings)
+    power: PowerSettings = Field(default_factory=PowerSettings)
+    api: ApiSettings = Field(default_factory=ApiSettings)
+
+
+def expand(overrides: Mapping[str, Any]) -> dict[str, Any]:
+    """Turn ``{"display.speed": "normal"}`` into a nested dict."""
+    nested: dict[str, Any] = {}
+    for key, value in overrides.items():
+        parts = key.split(".")
+        cursor = nested
+        for part in parts[:-1]:
+            cursor = cursor.setdefault(part, {})
+        cursor[parts[-1]] = value
+    return nested
+
+
+def deepened(base: Mapping[str, Any], overlay: Mapping[str, Any]) -> dict[str, Any]:
+    """Merge ``overlay`` into ``base`` recursively, overlaid values winning."""
+    result: dict[str, Any] = dict(base)
+    for key, value in overlay.items():
+        existing = result.get(key)
+        if isinstance(existing, Mapping) and isinstance(value, Mapping):
+            result[key] = deepened(existing, value)
+        else:
+            result[key] = value
+    return result
+
+
+def read_config_file(path: Path) -> dict[str, Any]:
+    """Parse the conffile, tolerating its absence."""
+    if not path.exists():
+        return {}
+    return tomllib.loads(path.read_text())
+
+
+def load(
+    config_file: Path,
+    overrides: Mapping[str, Any] | None = None,
+) -> Settings:
+    """Build the effective settings.
+
+    ``overrides`` are the dotted keys stored by the API. Invalid values raise
+    ``pydantic.ValidationError`` rather than being silently dropped: a frame
+    that quietly ignores a setting is worse than one that refuses to start.
+    """
+    data = deepened(read_config_file(config_file), expand(overrides or {}))
+    return Settings.model_validate(data)
