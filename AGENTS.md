@@ -17,9 +17,10 @@ image builder, and later a Kotlin Multiplatform companion app.
 
 ## Current state
 
-Milestone M0 (repository foundation) is complete. The backend is an empty
-package with a working build, test and CI loop; M1 (hardware bring-up) is next
-and needs the user at the frame.
+Milestone M0 (repository foundation) is complete. Milestone M1 (hardware
+bring-up) is under way: everything that can be done remotely is done, and the
+panel itself has not been refreshed yet because that needs the user looking at
+it.
 
 The remote is `git@github.com:zoloft/clei-frame.git` (private). Work happens
 on `main`.
@@ -75,8 +76,11 @@ ssh dietpi@192.168.1.71
   `ssh dietpi@192.168.1.71 bash -s < script.sh`.
 - `i2cdetect` and friends are in `/usr/sbin`; use `sudo`.
 - Logs are kept in RAM and vanish at power-off.
-- Until task M1-01 is done, the old `clei-frame 0.2.0` prototype is installed
-  and running on port 8000. It is not this project's code.
+- Hardware experiments run from `~/lab-venv` (`inky` 2.6.0 plus the system
+  numpy and Pillow); see `tools/lab/README.md`.
+- The old `clei-frame 0.2.0` prototype is gone, purged on 2026-11-19.
+- Bluetooth only has a real address because `bluez-firmware` is installed;
+  without it `hci0` comes up as `AA:AA:AA:AA:AA:AA` and BLE must not be used.
 - Once power management exists, the board switches itself off when idle. Keep
   it awake before a long session (plan task M3-06), and expect to ask the user
   to press the switch if it is off.
@@ -92,6 +96,8 @@ ssh dietpi@192.168.1.71
 - Never change Wi-Fi settings on the board without a tested way back. It is
   only reachable over Wi-Fi.
 - Never cut power or power off during a panel refresh.
+- Never run `apt autoremove` on the board (decision T16): it offers to remove
+  `bluez` and other packages the base image marks as automatic.
 - Once the package exists, install code on the board only through the `.deb`.
 
 ## Working conventions

@@ -3,8 +3,8 @@
 | | |
 | --- | --- |
 | Last updated | 2026-11-19 |
-| Current position | M0 complete: repository, backend skeleton, dev container, Makefile and CI. No hardware code yet. |
-| Next task | M1-01 (needs the user at the frame for the rest of M1) |
+| Current position | M1 in progress. Remote work done: legacy package purged, lab environment, Witty Pi dump, boot baseline, Bluetooth fixed. The panel itself has not been refreshed yet. |
+| Next task | M1-04, at the frame with the user |
 | Blocked on | Nothing |
 
 Keep this table current: it is the first thing read when work resumes.
@@ -263,29 +263,32 @@ go in the experiment log in `hardware.md`.
 The user will be at the frame for the **(hands)** tasks (D15). Group them so
 each visit covers several experiments.
 
-- [ ] **M1-01** Stop and disable the legacy service; purge
+- [x] **M1-01** Stop and disable the legacy service; purge
   `clei-frame 0.2.0`; remove `/opt/clei-frame` and the old
-  `/var/lib/clei-frame`. The user has approved this (D14). The approval does
-  not cover `apt autoremove`: NetworkManager came in as a dependency and SSH
-  must survive, so show the user the removal list first.
+  `/var/lib/clei-frame`. Done 2026-11-19; `apt autoremove` was previewed and
+  deliberately not run, see findings in `hardware.md`.
 - [ ] **M1-02 (hands)** Describe the physical stack in `hardware.md`: board
   order, header type, where power enters, battery or power bank.
-- [ ] **M1-03** Lab environment on the Pi: a venv with `inky` 2.6.0.
+- [x] **M1-03** Lab environment on the Pi: `~/lab-venv` with `inky` 2.6.0.
   `tools/lab/panel_test.py` draws colour bars and logs every BUSY transition
-  with a timestamp; options for BUSY pin, SPI clock and refresh speed.
+  with a timestamp; options for BUSY pin, SPI clock and refresh speed. The
+  EEPROM reports Spectra 6, 1600x1200, display variant 21.
 - [ ] **M1-04 (hands)** Experiment: does the panel refresh in the stack as it
-  is today?
+  is today? Run `panel_test.py --pattern bars` and look at it.
 - [ ] **M1-05 (hands)** If not, work through: Pi powered directly with the
   Witty Pi unpowered; lower SPI clock; ignoring BUSY with timed waits; BUSY
   rerouted to a free GPIO. Stop at the first reliable configuration.
 - [ ] **M1-06 (hands)** Measure refresh time and judge quality at the three
   driver speeds. This feeds O4.
-- [ ] **M1-07** `tools/lab/witty_dump.py`: read-only dump of firmware ID and
+- [x] **M1-07** `tools/lab/witty_dump.py`: read-only dump of firmware ID and
   revision, voltages, current, temperature, RTC time, last action reason,
-  alarms, power cut delay.
+  alarms, power cut delay. Results in `hardware.md`: firmware `0x36` rev 1,
+  RTC never set, power cut delay 5.0 s.
 - [ ] **M1-08 (confirm)** Find a way to give the Witty Pi its TXD signal
-  (high while running, low after halt) without `miniuart-bt`. Candidates:
-  `enable_uart=1`; GPIO14 driven as a plain output.
+  (high while running, low after halt) without `miniuart-bt`. Bluetooth owns
+  `serial0`/GPIO14 today, so the pin the power board watches belongs to the
+  Bluetooth UART. Candidates: `enable_uart=1`; GPIO14 driven as a plain
+  output; letting the pads fall low at halt.
 - [ ] **M1-09 (hands)** Send SYS_UP, power off, and confirm the Witty Pi cuts
   power; measure the delay. Repeat with the panel attached to see whether the
   shared GPIO17 disturbs either board. Check what happens without SYS_UP.
@@ -297,10 +300,11 @@ each visit covers several experiments.
   Witty Pi attached.
 - [ ] **M1-13 (hands)** Write the system time to the RTC, leave the Pi off for
   ten minutes, wake it, compare.
-- [ ] **M1-14** Find why the Bluetooth address is `AA:AA:AA:AA:AA:AA` and how
-  to give each board its real address.
-- [ ] **M1-15** Boot-time baseline: `systemd-analyze blame` and
-  `critical-chain`; list what can be trimmed.
+- [x] **M1-14** Bluetooth address. Cause: the BCM43430A1 firmware patch was
+  missing. `bluez-firmware` installed; address is now `B8:27:EB:13:AC:30`.
+  Recorded as decision T15.
+- [x] **M1-15** Boot-time baseline recorded in `hardware.md`: 42.1 s total,
+  13.8 s of it `NetworkManager`, which manages nothing here. Trimming is O13.
 - [ ] **M1-16** Write the outcome: pins, SPI clock, UART method, any hardware
   change, in `hardware.md` and as new entries in `decisions.md`.
 
@@ -388,8 +392,8 @@ has signed the display checklist.
 - [ ] **M3-08** Persistent session log: the last few wake sessions, size
   capped.
 - [ ] **M3-09** Start-up time: start before the network is up, import heavy
-  modules after the hardware stage, trim services listed in M1-15. Record
-  before and after in `hardware.md`.
+  modules after the hardware stage, trim services listed in M1-15 per O13.
+  Record before and after in `hardware.md`.
 - [ ] **M3-10 (hands)** Soak test, twenty wake cycles: press, ready dialogue,
   change photo with a button, idle power-off. No missed refresh, no failed
   power cut, clock still right.
@@ -452,8 +456,10 @@ not start before this.
 - [ ] **M5-02** Spike on the Zero W: minimal GATT server on `dbus-fast`;
   connect from the dev machine with bleak; measure throughput with and
   without write responses. Confirms or reopens T6.
-- [ ] **M5-03** Bluetooth prerequisites in the package: the address fix from
-  M1-14, BlueZ settings, service ordering.
+- [ ] **M5-03** Bluetooth prerequisites in the package: detect a controller that
+  presents the placeholder address `AA:AA:AA:AA:AA:AA` and report it as a
+  configuration error instead of advertising (T15); BlueZ settings; service
+  ordering.
 - [ ] **M5-04** Framing library as pure Python with test vectors in
   `api/ble-test-vectors.json`.
 - [ ] **M5-05** GATT server and the tunnel into the application; session
@@ -483,9 +489,10 @@ provisioned and displays an uploaded photo.
   time, then marked so the first real boot only finalises) for ARMv6 under
   emulation. Document it in `image/README.md`.
 - [ ] **M6-04** `image/build.sh`: pinned and verified base image, presets in
-  `dietpi.txt`, the `.deb` and its dependencies installed at build time,
-  `clei-frame-setup` applied, clean-up of logs, caches, host keys and machine
-  ID, shrink, compress, checksum.
+  `dietpi.txt`, the `.deb` and its dependencies installed at build time
+  (including `bluez-firmware`, T15), `clei-frame-setup` applied, no
+  `apt autoremove` anywhere (T16), clean-up of logs, caches, host keys and
+  machine ID, shrink, compress, checksum.
 - [ ] **M6-05** First boot of a flashed card: unique ID and hostname,
   filesystem resize, new host keys, setup screen appears. Pre-seeding Wi-Fi
   through `dietpi-wifi.txt` still works.
