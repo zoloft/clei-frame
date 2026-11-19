@@ -12,13 +12,14 @@ BACKEND := backend
 
 # Run a command in the development container with the repository mounted and
 # output files owned by the calling user.
-DOCKER_RUN := docker run --rm \
+DOCKER_BASE := docker run --rm \
 	-u $$(id -u):$$(id -g) \
 	-e HOME=/tmp \
 	-e PYTHONDONTWRITEBYTECODE=1 \
-	-v "$$(pwd)":/src \
-	-w /src/$(BACKEND) \
-	$(DEV_IMAGE)
+	-v "$$(pwd)":/src
+
+DOCKER_RUN := $(DOCKER_BASE) -w /src/$(BACKEND) $(DEV_IMAGE)
+DOCKER_RUN_ROOT := $(DOCKER_BASE) -w /src $(DEV_IMAGE)
 
 .PHONY: help container lint format test types check \
         deb deploy logs pi hil api-test image clean
@@ -30,12 +31,12 @@ container: ## Build the Debian 13 development container
 	docker build -f devcontainer/Dockerfile -t $(DEV_IMAGE) .
 
 lint: ## Check formatting and lint
-	$(DOCKER_RUN) ruff format --check .
-	$(DOCKER_RUN) ruff check .
+	$(DOCKER_RUN_ROOT) ruff format --check .
+	$(DOCKER_RUN_ROOT) ruff check .
 
 format: ## Apply formatting and safe lint fixes
-	$(DOCKER_RUN) ruff format .
-	$(DOCKER_RUN) ruff check --fix .
+	$(DOCKER_RUN_ROOT) ruff format .
+	$(DOCKER_RUN_ROOT) ruff check --fix .
 
 test: ## Run unit tests
 	$(DOCKER_RUN) pytest
