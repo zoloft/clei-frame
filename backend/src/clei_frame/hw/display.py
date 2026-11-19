@@ -38,10 +38,11 @@ Size = tuple[int, int]
 # of those gaps leaves the image unwritten and the controller latched.
 STABLE_SECONDS = 2.0
 
-# Give up waiting well after the slowest measured refresh (about 20 s at
-# normal speed), so that a panel whose BUSY line cannot be trusted still gets
-# powered down instead of hanging the frame.
-REFRESH_TIMEOUT = 45.0
+# Measured on the frame: 10.5 s at fast, 13 s at medium, 23 s at normal, to
+# which the stable window above is added. These caps sit just past that, so a
+# refresh whose BUSY line is missed costs a few seconds rather than a minute.
+REFRESH_TIMEOUTS = {"fast": 15.0, "medium": 20.0, "normal": 30.0}
+REFRESH_TIMEOUT = REFRESH_TIMEOUTS["normal"]
 POLL_SECONDS = 0.02
 
 
@@ -145,6 +146,7 @@ class InkyDisplay:
             # The driver writes the PLL register on every setup(), so the mode
             # can change between refreshes.
             self._device.speed = self._speeds[speed]
+            self._timeout = REFRESH_TIMEOUTS[speed]
 
         self._device.buf = native_buffer(image)
         started = time.monotonic()
