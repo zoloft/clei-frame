@@ -260,8 +260,10 @@ wake cycle at all, and record the exact configuration that works. Scripts live
 in `tools/lab/` and are committed so every experiment can be repeated. Results
 go in the experiment log in `hardware.md`.
 
-The user will be at the frame for the **(hands)** tasks (D15). Group them so
-each visit covers several experiments.
+The user will be at the frame for the **(hands)** tasks (D15). They are
+grouped into one ordered session in
+[`validation/m1-hardware.md`](validation/m1-hardware.md), which is followed
+top to bottom and filled in as it runs.
 
 - [x] **M1-01** Stop and disable the legacy service; purge
   `clei-frame 0.2.0`; remove `/opt/clei-frame` and the old
@@ -297,7 +299,8 @@ each visit covers several experiments.
 - [ ] **M1-11 (hands)** Press the switch with the Pi running: observe GPIO4;
   find out whether the firmware cuts power on its own if software ignores it.
 - [ ] **M1-12 (hands)** Read the four Inky buttons and drive the LED with the
-  Witty Pi attached.
+  Witty Pi attached. Part 1 is done: the lines are free, idle high, and
+  `buttons_watch.py` runs. Pressing and the LED need the user.
 - [ ] **M1-13 (hands)** Write the system time to the RTC, leave the Pi off for
   ten minutes, wake it, compare.
 - [x] **M1-14** Bluetooth address. Cause: the BCM43430A1 firmware patch was

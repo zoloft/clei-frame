@@ -55,7 +55,7 @@ the list and the imports disagree.
 | `brain/decisions.md` | Decision log |
 | `brain/open-questions.md` | Questions waiting for the user or for a measurement, and resolved ones |
 | `brain/hardware.md` | Board audit, pin map, known hardware problems, experiment log |
-| `brain/validation/` | Signed-off validation records (created in M2 and M4) |
+| `brain/validation/` | Validation records: the M1 hands-on runbook, later the signed display and API checklists |
 | `backend/` | Backend package, dependency list, tests |
 | `devcontainer/` | The Debian 13 container used for development, tests and CI |
 
