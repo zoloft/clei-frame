@@ -1,7 +1,10 @@
 """Entry point for the frame daemon.
 
-``clei-frame`` runs this. It is installed as part of the Debian package; the
-module is never imported from a source checkout on the frame itself.
+Start-up order matters and is deliberate: hardware first, so the frame can draw
+and report before anything slow happens, then the local control socket, then
+(depending on the milestone) the network. The ready screen is shown as soon as
+the panel can be driven, because every second before that is a second the user
+stands in front of an unchanged picture.
 """
 
 from __future__ import annotations
@@ -14,8 +17,19 @@ import signal
 import sys
 
 from clei_frame import __version__
+from clei_frame.config import load as load_settings
+from clei_frame.control import FrameService, serve
+from clei_frame.domain.jobs import Worker
+from clei_frame.domain.library import Library, LibrarySettings
+from clei_frame.hw.display import open_display
+from clei_frame.identity import resolve_identity
+from clei_frame.imaging import screens
+from clei_frame.paths import Paths
+from clei_frame.storage import Storage
 
 logger = logging.getLogger("clei_frame")
+
+READY_SCREEN_SECONDS = 5.0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -27,25 +41,114 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["DEBUG", "INFO", "WARNING", "ERROR"],
         help="log verbosity (default: INFO)",
     )
+    parser.add_argument(
+        "--sim",
+        action="store_true",
+        help="write frames to files instead of driving the panel",
+    )
+    parser.add_argument(
+        "--skip-ready",
+        action="store_true",
+        help="do not show the ready screen on start (faster while developing)",
+    )
     return parser
 
 
-async def run() -> None:
-    """Run until SIGTERM.
+class Frame:
+    """The running daemon: devices, services and their lifetime."""
 
-    The staged start-up of the real daemon (hardware, then network, then the
-    API) arrives with M2-13 and M3-02. For now the process owns the service
-    lifetime so that packaging, the unit file and the log can be exercised.
-    """
+    def __init__(self, *, simulate: bool, show_ready: bool) -> None:
+        self.paths = Paths.from_env()
+        self.paths.create_directories()
+
+        self.storage = Storage(self.paths.database)
+        self.identity = resolve_identity(self.storage)
+        self.settings = load_settings(self.paths.config_file, self.storage.settings_overrides())
+
+        self.display = open_display(
+            simulate=simulate,
+            frame_directory=self.paths.run / "frames",
+            speed=self.settings.display.speed,
+        )
+        self.library = Library(
+            self.storage,
+            self.paths,
+            LibrarySettings(
+                size=self.display.size,
+                tone=self.settings.display.tone,
+                fit=self.settings.display.fit,
+            ),
+        )
+        self.worker = Worker()
+        self.service = FrameService(
+            paths=self.paths,
+            storage=self.storage,
+            library=self.library,
+            display=self.display,
+            worker=self.worker,
+            settings=self.settings,
+            identity=self.identity,
+        )
+        self._show_ready = show_ready
+
+    async def start(self) -> asyncio.AbstractServer:
+        await self.worker.start()
+        server = await serve(self.paths.control_socket, self.service)
+        logger.info(
+            "frame %s (%s) ready, %s photos",
+            self.identity.hostname,
+            self.identity.short_id,
+            len(self.library.photos()),
+        )
+        if self._show_ready:
+            await self._draw_ready_screen()
+        else:
+            await self.service.show_current()
+        return server
+
+    async def _draw_ready_screen(self) -> None:
+        """Show the ready dialogue, leave it up, then go back to the photo.
+
+        D3 asks for the dialogue to stay visible for five seconds after it has
+        been drawn, then disappear. Adding a photo or pressing a button during
+        that time simply draws over it, because the worker serialises the
+        panel.
+        """
+        image = screens.ready(
+            self.settings.frame.name or self.identity.hostname,
+            "Ready",
+            self.display.size,
+            self.settings.display.tone,
+        )
+        await self.service.paint(image)
+        await asyncio.sleep(READY_SCREEN_SECONDS)
+        if not self.worker.busy:
+            await self.service.show_current()
+
+    async def stop(self) -> None:
+        await self.worker.stop()
+        self.display.close()
+        self.storage.close()
+        self.paths.control_socket.unlink(missing_ok=True)
+
+
+async def run(simulate: bool, show_ready: bool) -> None:
     stop = asyncio.Event()
-
     loop = asyncio.get_running_loop()
     for signame in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(signame, stop.set)
 
-    logger.info("clei-frame %s started", __version__)
-    await stop.wait()
-    logger.info("clei-frame stopping")
+    frame = Frame(simulate=simulate, show_ready=show_ready)
+    logger.info("clei-frame %s starting", __version__)
+    server = await frame.start()
+    try:
+        await stop.wait()
+    finally:
+        logger.info("clei-frame stopping")
+        server.close()
+        with contextlib.suppress(Exception):
+            await server.wait_closed()
+        await frame.stop()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -56,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
         stream=sys.stderr,
     )
     with contextlib.suppress(KeyboardInterrupt):
-        asyncio.run(run())
+        asyncio.run(run(simulate=args.sim, show_ready=not args.skip_ready))
     return 0
 
 

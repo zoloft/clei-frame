@@ -1,0 +1,319 @@
+"""The control API on a local socket.
+
+The CLI, the HTTP API (M4) and the Bluetooth tunnel (M5) are three transports
+over the same object. This module is the first of them: JSON in, JSON out, one
+request per connection, over ``/run/clei-frame/api.sock``.
+
+The socket is local-only and owned by the daemon's user, which is what makes
+it safe to expose uploads and power control through it without argument
+parsing on a shell command line.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+from pathlib import Path
+from typing import Any
+
+from clei_frame import __version__
+from clei_frame.config import Settings
+from clei_frame.domain.jobs import Worker
+from clei_frame.domain.library import Library
+from clei_frame.hw.display import Display, DisplayError
+from clei_frame.identity import Identity
+from clei_frame.imaging import screens
+from clei_frame.paths import Paths
+from clei_frame.storage import Photo, Storage
+
+logger = logging.getLogger(__name__)
+
+MAX_REQUEST_BYTES = 64 * 1024
+
+
+class CommandError(Exception):
+    """A request the service understood but refused."""
+
+
+class FrameService:
+    """Everything the transports are allowed to do."""
+
+    def __init__(
+        self,
+        *,
+        paths: Paths,
+        storage: Storage,
+        library: Library,
+        display: Display,
+        worker: Worker,
+        settings: Settings,
+        identity: Identity,
+    ) -> None:
+        self.paths = paths
+        self.storage = storage
+        self.library = library
+        self.display = display
+        self.worker = worker
+        self.settings = settings
+        self.identity = identity
+
+    # -- drawing -----------------------------------------------------------
+
+    async def paint(self, image) -> None:
+        await self.worker.submit("paint", lambda: asyncio.to_thread(self.display.show, image))
+
+    async def show_photo(self, photo: Photo) -> None:
+        path = self.library.rendered_path(photo)
+        from PIL import Image
+
+        with Image.open(path) as image:
+            image.load()
+            await self.paint(image.copy())
+        self.library.mark_shown(photo.id)
+
+    async def show_current(self) -> Photo | None:
+        photo = self.library.current() or (self.library.photos() or [None])[0]
+        if photo is not None:
+            await self.show_photo(photo)
+        return photo
+
+    # -- commands ----------------------------------------------------------
+
+    def status(self) -> dict[str, Any]:
+        current = self.library.current()
+        return {
+            "version": __version__,
+            "identity": {
+                "uuid": self.identity.uuid,
+                "short_id": self.identity.short_id,
+                "hostname": self.identity.hostname,
+                "name": self.settings.frame.name,
+            },
+            "display": {
+                "size": list(self.display.size),
+                "speed": self.settings.display.speed,
+                "busy": self.worker.busy,
+                "pending": self.worker.pending,
+                "last_error": self.worker.last_error,
+            },
+            "photos": {
+                "count": len(self.library.photos()),
+                "bytes": self.storage.count_photo_bytes(),
+                "current": self._photo_dict(current) if current else None,
+            },
+            "power": {
+                "idle_seconds": self.settings.power.idle_seconds,
+                "managed": self.settings.power.manage_power,
+            },
+        }
+
+    @staticmethod
+    def _photo_dict(photo: Photo) -> dict[str, Any]:
+        return {
+            "id": photo.id,
+            "title": photo.title,
+            "width": photo.width,
+            "height": photo.height,
+            "bytes": photo.bytes,
+            "added_at": photo.added_at,
+        }
+
+    def list_photos(self) -> dict[str, Any]:
+        return {"photos": [self._photo_dict(photo) for photo in self.library.photos()]}
+
+    async def add_photo(self, path: str, title: str = "") -> dict[str, Any]:
+        photo, created = await asyncio.to_thread(self.library.add, Path(path), title=title)
+        if self.library.current() is None:
+            await self.show_photo(photo)
+        return {"photo": self._photo_dict(photo), "created": created}
+
+    async def delete_photo(self, photo_id: str) -> dict[str, Any]:
+        current = self.library.current()
+        was_current = current is not None and current.id == photo_id
+        deleted = await asyncio.to_thread(self.library.delete, photo_id)
+        if not deleted:
+            raise CommandError(f"no photo with id {photo_id}")
+        if was_current:
+            await self.show_current()
+        return {"deleted": photo_id}
+
+    async def show(self, photo_id: str) -> dict[str, Any]:
+        photo = self.library.photo(photo_id)
+        if photo is None:
+            raise CommandError(f"no photo with id {photo_id}")
+        await self.show_photo(photo)
+        return {"shown": self._photo_dict(photo)}
+
+    async def step(self, direction: int) -> dict[str, Any]:
+        photo = self.library.neighbour(direction)
+        if photo is None:
+            raise CommandError("the library is empty")
+        await self.show_photo(photo)
+        return {"shown": self._photo_dict(photo)}
+
+    async def screen(self, kind: str, **fields: Any) -> dict[str, Any]:
+        size = self.display.size
+        tone = self.settings.display.tone
+        if kind == "ready":
+            image = screens.ready(
+                fields.get("name") or self.settings.frame.name or self.identity.hostname,
+                fields.get("detail") or "Ready",
+                size,
+                tone,
+            )
+        elif kind == "setup":
+            image = screens.setup(fields["payload"], fields["code"], size, tone)
+        elif kind == "info":
+            image = screens.info(fields.get("title", "Frame"), fields.get("lines", []), size, tone)
+        elif kind == "error":
+            image = screens.error(
+                fields.get("message", "Error"), fields.get("detail", ""), size, tone
+            )
+        elif kind == "test":
+            image = _test_pattern(size)
+        else:
+            raise CommandError(f"unknown screen: {kind}")
+        await self.paint(image)
+        return {"screen": kind}
+
+    # -- dispatch ----------------------------------------------------------
+
+    async def dispatch(self, command: str, args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            match command:
+                case "status":
+                    return self.status()
+                case "photos.list":
+                    return self.list_photos()
+                case "photos.add":
+                    return await self.add_photo(args["path"], args.get("title", ""))
+                case "photos.delete":
+                    return await self.delete_photo(args["id"])
+                case "display.show":
+                    return await self.show(args["id"])
+                case "display.next":
+                    return await self.step(1)
+                case "display.previous":
+                    return await self.step(-1)
+                case "display.current":
+                    photo = await self.show_current()
+                    return {"shown": self._photo_dict(photo) if photo else None}
+                case "screen":
+                    kind = args.get("kind")
+                    if not kind:
+                        raise CommandError("missing argument: kind")
+                    return await self.screen(kind, **{k: v for k, v in args.items() if k != "kind"})
+        except KeyError as error:
+            raise CommandError(f"missing argument: {error.args[0]}") from error
+        except DisplayError as error:
+            raise CommandError(str(error)) from error
+        raise CommandError(f"unknown command: {command}")
+
+
+def _test_pattern(size: tuple[int, int]):
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", size, (255, 255, 255))
+    draw = ImageDraw.Draw(image)
+    colours = [(0, 0, 0), (255, 255, 255), (255, 255, 0), (255, 0, 0), (0, 0, 255), (0, 255, 0)]
+    band = size[0] // len(colours)
+    for index, colour in enumerate(colours):
+        draw.rectangle([index * band, 0, (index + 1) * band, size[1]], fill=colour)
+    from clei_frame.imaging.palette import palette_image
+
+    return image.quantize(colors=6, palette=palette_image(0.5), dither=Image.Dither.NONE)
+
+
+# -- transport -------------------------------------------------------------
+
+
+async def handle_connection(
+    service: FrameService, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+) -> None:
+    """Answer one request per connection."""
+    response: dict[str, Any] | None = {"ok": False, "error": "internal error"}
+    try:
+        line = await asyncio.wait_for(reader.readline(), timeout=30)
+        if not line:
+            response = None
+        elif len(line) > MAX_REQUEST_BYTES:
+            response = {"ok": False, "error": "request too large"}
+        else:
+            response = await _answer(service, line)
+    except TimeoutError:
+        response = {"ok": False, "error": "timed out"}
+    except Exception as error:
+        logger.exception("control request failed")
+        response = {"ok": False, "error": str(error)}
+    finally:
+        if response is not None:
+            with contextlib.suppress(OSError):
+                writer.write((json.dumps(response) + "\n").encode())
+                await writer.drain()
+        writer.close()
+        with contextlib.suppress(OSError):
+            await writer.wait_closed()
+
+
+async def _answer(service: FrameService, line: bytes) -> dict[str, Any]:
+    try:
+        request_object = json.loads(line)
+        command = request_object["command"]
+        args = request_object.get("args", {})
+        if not isinstance(command, str) or not isinstance(args, dict):
+            raise TypeError
+    except (ValueError, KeyError, TypeError):
+        return {"ok": False, "error": "malformed request"}
+
+    try:
+        return {"ok": True, "result": await service.dispatch(command, args)}
+    except CommandError as error:
+        return {"ok": False, "error": str(error)}
+
+
+def prepare_socket(socket_path: Path) -> None:
+    """Filesystem work for the socket, kept out of the event loop.
+
+    These are two syscalls against a tmpfs path; doing them here keeps the
+    async code free of blocking pathlib calls.
+    """
+    socket_path.parent.mkdir(parents=True, exist_ok=True)
+    socket_path.unlink(missing_ok=True)
+
+
+def secure_socket(socket_path: Path) -> None:
+    """Only the frame's own user may drive the panel."""
+    socket_path.chmod(0o660)
+
+
+async def serve(socket_path: Path, service: FrameService) -> asyncio.AbstractServer:
+    prepare_socket(socket_path)
+    server = await asyncio.start_unix_server(
+        lambda reader, writer: handle_connection(service, reader, writer),
+        path=str(socket_path),
+    )
+    secure_socket(socket_path)
+    logger.info("control socket listening on %s", socket_path)
+    return server
+
+
+async def request(socket_path: Path, command: str, **args: Any) -> dict[str, Any]:
+    """Send one command and return its result, raising on failure."""
+    reader, writer = await asyncio.open_unix_connection(str(socket_path))
+    try:
+        writer.write((json.dumps({"command": command, "args": args}) + "\n").encode())
+        await writer.drain()
+        line = await reader.readline()
+    finally:
+        writer.close()
+        with contextlib.suppress(OSError):
+            await writer.wait_closed()
+
+    if not line:
+        raise CommandError("the daemon closed the connection without answering")
+    response = json.loads(line)
+    if not response.get("ok"):
+        raise CommandError(response.get("error", "unknown error"))
+    return response["result"]
