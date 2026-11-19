@@ -8,6 +8,23 @@ record the answer as a decision in [`decisions.md`](decisions.md).
 
 ## Open
 
+### O14. How should GPIO17 be resolved, now that it blocks battery operation?
+
+- **What happened:** pulsing SYS_UP on GPIO17, which is what the Witty Pi needs
+  before it will cut power, fights the panel's BUSY line on the same pin. The
+  Witty Pi then holds the line low, every refresh looks unfinished, the panel
+  is powered down mid-refresh, and it ignores commands until the whole stack
+  is power-cycled. This is measured, not theory: see `hardware.md` sections 3
+  and 6.
+- **Options:** mains only for now; cut the Inky's GPIO17 pin and wire BUSY to a
+  free GPIO (about ten minutes with a soldering iron, and the driver takes
+  `busy_pin` as a parameter); a series resistor in the SYS_UP path (cheap,
+  unproven); or a small board between the two.
+- **Recommendation:** the reroute. It is the only option that keeps both the
+  battery story and the panel, and it is reversible in software.
+- **Needed by:** M3-04, because a shutdown sequence that nothing acts on is
+  pointless.
+
 ### O4. Does the ready dialogue stay as specified now that its cost is known?
 
 - **Measured:** at the chosen fast speed a full refresh takes about 11 s, so
@@ -99,4 +116,4 @@ record the answer as a decision in [`decisions.md`](decisions.md).
 | O1 | GitHub owner, repository name, visibility | `zoloft/clei-frame`, private for now | 2026-11-19 | D12 |
 | O2 | Licence | MIT | 2026-11-19 | D13 |
 | O7 | Access to a Mac, an iPhone and an Apple developer account | Mac and iPhone available; no developer account yet, deferred (see O8) | 2026-11-19 | D16 |
-| O3 | Is a hardware change acceptable if the panel will not work otherwise? | Not needed: waiting for a stable BUSY high fixed it in software | 2026-11-19 | T17 |
+| O3 | Is a hardware change acceptable if the panel will not work otherwise? | Not needed for the panel itself, but the same pin blocks SYS_UP: see O14 | 2026-11-19 | T17, T20 |

@@ -25,7 +25,8 @@ of their section; never rewrite an old entry, supersede it.
 | D14 | The `clei-frame 0.2.0` prototype may be purged from the development board without asking again. |
 | D15 | The user will be at the frame for tasks that need hands on the hardware. |
 | D16 | A Mac and an iPhone are available for app development. There is no Apple developer account yet; anything that needs one (TestFlight, App Store, notarisation) waits. |
-| D17 | Photos and screens use the panel's `fast` refresh mode (~11 s per full refresh). The quality difference was acceptable to the user. |
+| D17 | ~~Photos and screens use `fast`~~ Superseded by D18. |
+| D18 | Photos use the panel's `normal` refresh mode (~23 s) and text screens use `fast` (~10.5 s). On a real photo the user judged fast visibly duller and normal acceptable; text does not care about saturation. |
 
 ## Technical decisions (agent, 2026-11-19)
 
@@ -171,7 +172,23 @@ A single press of button A registered twice, 255 ms apart. The button handler
 ignores repeats within 300 ms. The same applies to the Witty Pi switch line on
 GPIO4, whose pulse is 260 ms wide.
 
-## Open questions
+### T20. Never drive GPIO17
 
-Open and resolved questions are tracked in
-[`open-questions.md`](open-questions.md).
+GPIO17 is the panel's BUSY line and the Witty Pi's SYS_UP input. Driving it
+from the Pi leaves the Witty Pi holding it low, which makes every refresh look
+unfinished and wedges the panel until the stack is power-cycled. The backend
+never requests that line as an output, the lab SYS_UP unit is deleted, and
+battery operation needs the hardware reroute in O3.
+
+Consequence: with the current hardware the frame cannot cut its own power. It
+runs on mains until O3 is decided.
+
+### T21. Refresh completion is a 2 s stable high, with a per-speed cap
+
+`_refresh_wait` is replaced by: wait until BUSY has been continuously high for
+2 s. A shorter window returns between internal phases and powers the panel
+down mid-refresh, which is how the image got lost. If BUSY never settles, give
+up at a cap just past the measured time for that mode (normal 30 s, medium
+20 s, fast 15 s), warn, and power the panel down anyway: hanging the frame is
+worse than a doubtful refresh.
+

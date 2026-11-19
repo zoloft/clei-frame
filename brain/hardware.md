@@ -156,73 +156,67 @@ on the same pin. Driving SYS_UP therefore fights the panel's output for about
 reports rerouting BUSY to GPIO19 with a cut pin and a jumper wire. The inky
 driver accepts a `busy_pin` argument, so a reroute needs no library patch.
 
-### 2. The panel refreshes; the driver's BUSY handling is what fails
+### 2. Two separate BUSY problems, and how the panel really behaves
 
-This was the project's main risk and it is resolved: the panel, the SPI bus
-and the shared GPIO17 all work. What fails is the driver's decision about when
-a refresh has finished.
+The panel works. Getting a correct image took two fixes, and the first one was
+not enough on its own.
 
-Measured on 2026-11-19, `tools/lab/panel_test.py`:
+**First: the driver returns too early.** Measured on 2026-11-19:
 
 | Attempt | Result |
 | --- | --- |
 | Stock `inky` 2.6.0 waits | `show()` returns after 8.4 s, panel unchanged |
 | BUSY ignored, fixed 40 s wait | **panel refreshes correctly** |
-| BUSY polled in a second thread | `PermissionError` writing the DC pin, run aborts |
-| BUSY polled in the main thread | line is low at start, pulses, then **stays high from 18.6 s** |
-| Wait for BUSY to stay high for 500 ms | three consecutive refreshes, all correct |
+| BUSY polled in a second thread | `PermissionError` writing the DC pin |
+| BUSY polled in the main thread | low at start, brief highs, settles high at 18.6 s |
+| Wait for BUSY to stay high for 500 ms | 3/3 correct, ~22 s |
 
-So the driver returns while the panel is still working (8.4 s into a ~19 s
-refresh), then sends the power-off command, and the panel ends up showing
-nothing. Waiting for a stable high fixes it.
+**Second: a 500 ms window is still too short.** At fast speed the line goes
+high for a few hundred milliseconds between internal phases, so the wait
+returned mid-refresh, the driver sent the panel's power-down command, and the
+image was never written. Ten "successful" soak cycles produced no visible
+change at all; their captions never reached the panel. The stable window is
+now 2 s, with a per-speed cap as a backstop (below).
 
-**Rule for the backend:** the display adapter must not use the library's
-`_refresh_wait`. It waits for BUSY to be continuously high for at least
-500 ms after the refresh command, with a timeout, and only then powers the
-panel down. It must also read BUSY from the thread that drives SPI: polling it
-from a second thread races the driver and fails with `EPERM`.
+**Third, and the real cause of the long outage: GPIO17.** With the Witty Pi
+stacked, pulsing SYS_UP on GPIO17 leaves the Witty Pi holding that line low.
+BUSY can then never read high, every refresh looks unfinished, and the panel
+is powered down mid-refresh and stops responding until the whole stack is
+power-cycled. Details in section 6.
 
-**No SPI clock change and no hardware change are needed.** O3 stays unused.
+Refresh time with a 2 s stable window, and the user's verdict:
 
-Refresh time with the debounced wait, and the user's verdict:
+| Speed | Measured | Chosen for |
+| --- | --- | --- |
+| normal | 23.0 s | photos (D18); visibly better colour than fast |
+| medium | 13 s | |
+| fast | 10.5 s | screens and dialogues, where saturation does not matter |
 
-| Speed | Time to BUSY stable | `show()` total | Chosen for |
-| --- | --- | --- | --- |
-| normal | 19.5 s | 22.0 s | |
-| medium | 13.2 s | 15.9 s | |
-| fast | 8.3 s | 11.0 s | everything (D17) |
+### 3. The power cut works, but SYS_UP cannot be used with the panel attached
 
-The flashing through blank, black and wrong colours during a refresh is normal
-for this panel; only the final image matters.
+`tools/lab/sysup_and_halt.py` pulses GPIO17 as the vendor's daemon does, then
+halts. With that pulse the Witty Pi cuts power about 5 s after the halt: the
+first time it was tried, the Pi's LEDs and the Witty Pi's went out and the
+sleep indicator started pulsing. Without the pulse, the cut has not been
+observed.
 
-### 3. The power cut works, but the next boot did not survive
+The pulse is the problem. GPIO17 is the panel's BUSY line, and driving it from
+the Pi fights the panel's own output. After a few pulses the Witty Pi holds
+the line low permanently, and from then on:
 
-Sequence that was run (`tools/lab/sysup_and_halt.py`):
+- BUSY never reads ready, so every refresh is believed unfinished;
+- the driver powers the panel down mid-refresh, which the driver documents as
+  a way to latch the controller;
+- the panel then ignores commands until the whole stack is power-cycled, with
+  the EEPROM still answering, which looks exactly like a dead panel.
 
-1. SYS_UP pulse on GPIO17, then `shutdown -h now`.
-2. SSH stopped answering after 9 s, ping shortly after.
-3. LEDs: **Pi off, Witty Pi red on, white pulsing every 4–5 s** — that pulse
-   is the documented sleep indicator, so power really was cut.
+Recovery is: disable whatever drives GPIO17, remove power for ~15 s, boot.
+That restored the panel twice during this session.
 
-Then the switch was pressed to wake it, and the frame never came back on the
-network. The LED state afterwards was: **white off, red on, Pi unpowered**. A
-10 s hold (force cut) followed by a press did not recover it; the board only
-came back once the Pi was powered from its own micro-USB port with the Witty
-Pi unpowered.
-
-**Hypothesis, not yet confirmed:** once the board has received SYS_UP it
-watches TXD (GPIO14) for the Pi's "still running" signal. On this image
-Bluetooth owns the PL011 on GPIO14, and TXD does not hold high from early
-boot, so the board concluded the Pi was off and cut power a few seconds after
-power-on. That is consistent with the reports in the Pimoroni and UUGear
-forums, and with the fact that the board ran for two hours before SYS_UP was
-ever sent.
-
-**Fix to test (M1-08):** UUGear's own configuration, `enable_uart=1` plus
-`dtoverlay=miniuart-bt`, which frees the PL011 so TXD idles high, together
-with a SYS_UP pulse sent as early as possible in boot
-(`tools/lab/lab-sysup.service`). If that holds, the cost is that Bluetooth
-runs on the mini-UART, which must then be validated for BLE throughput (M5).
+Consequences: the daemon must never drive GPIO17, the lab SYS_UP unit is
+deleted, and battery operation needs the BUSY line rerouted to a free GPIO
+(O3). With the current hardware the frame can be mains-powered only, because
+nothing tells the Witty Pi to cut power.
 
 ### 4. Bluetooth controller needs a firmware patch
 
@@ -291,7 +285,25 @@ still ended in a power cut, so the backend does not have to drop TXD itself.
 If that ever proves unreliable, the fallback is to drop it in the shutdown
 sequence and raise the power-cut delay.
 
-### 6. The switch while running is the software's job
+### 6. GPIO17: one pin, two boards, no way to share it
+
+The Inky drives BUSY on GPIO17. The Witty Pi expects the Pi to drive SYS_UP
+there. They cannot both be right: while the panel is attached, any output on
+GPIO17 is a short against the panel, and the Witty Pi latches the line low
+after receiving its pulse.
+
+Options, for decision O3:
+
+| Option | Change | Effect |
+| --- | --- | --- |
+| Mains only | none | Frame works, never cuts power, battery drains |
+| Reroute BUSY | cut the Inky's GPIO17 pin, wire it to a free GPIO | Both work; needs a soldering iron and a driver setting |
+| Series resistor | ~1 kΩ in the SYS_UP path | Cheap, may stop the latch, unproven |
+| Second switch | external button on the Witty Pi | Does not solve SYS_UP |
+
+The driver accepts `busy_pin`, so a reroute is configuration, not a patch.
+
+### 7. The switch while running is the software's job
 
 A short press while the Pi is running produces a clean 260 ms falling-then-
 rising pulse on GPIO4. Nothing else happens: no shutdown, no power cut, because
@@ -405,5 +417,5 @@ Panel and power experiments, newest last. The commands are in
 | 2026-11-19 | switch while running | tap | 260 ms pulse on GPIO4, Pi stays up, reason = button |
 | 2026-11-19 | RTC write | `witty_rtc.py --set` | wrote 2026-11-19 12:51:56, read back identical |
 | 2026-11-19 | RTC across power-off | off 12:52:25, woken 12:57 | RTC reads 12:57:16, so it kept time; **system** clock came up 4.5 min slow |
-| 2026-11-19 | ten wake cycles | `soak_cycles.sh`, one press each | 10/10 clean: boot ~45 s, panel refresh, halt, power cut in 9-10 s |
+| 2026-11-19 | ten wake cycles | `soak_cycles.sh`, one press each | 10/10 boot, halt and cut in 9-10 s; **the panel never changed**: the refresh wait returned early |
 | 2026-11-19 | one light press | tap | not registered; a firm half-second press was needed |

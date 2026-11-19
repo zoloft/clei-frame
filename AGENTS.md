@@ -17,10 +17,15 @@ image builder, and later a Kotlin Multiplatform companion app.
 
 ## Current state
 
-Milestone M1 (hardware bring-up) is complete and gate G1 is met: on 2026-11-19
-the frame woke on the switch, drew the panel, halted and had its power cut ten
-times in a row. Milestone M2 (display pipeline and photo library) is next; it
-is pure software and needs the frame only for the final visual checklist.
+Milestone M2 is mostly built: the package installs on the frame, the daemon
+adds photos, renders them and drives the panel, and the CLI controls it over a
+local socket. Two things are open: the Inky buttons are not wired into the
+daemon yet (M2-12), and the frame cannot cut its own power because GPIO17 is
+shared with the panel (O14, decision T20).
+
+Milestone M1's soak proved boot, halt and power cut ten times over; the panel
+refresh in those cycles was not actually happening, which was found and fixed
+afterwards (T21).
 
 The remote is `git@github.com:zoloft/clei-frame.git` (private). Work happens
 on `main`.
@@ -34,8 +39,11 @@ on `main`.
   high so the power board does not cut power at boot, decision T18), plus
   `dtoverlay=spi0-0cs`, `dtparam=spi=on`, `dtparam=i2c_arm=on`. A backup of
   the original file is at `/boot/firmware/config.txt.clei-lab-backup`.
-- A lab unit, `lab-sysup.service`, sends the Witty Pi its SYS_UP pulse early in
-  boot. It is temporary and is replaced by the daemon in M3-02.
+- Nothing may drive GPIO17 (decision T20): it is the panel's BUSY line, and
+  the Witty Pi latches it low after a SYS_UP pulse, which wedges the panel
+  until a power cycle. The lab SYS_UP unit has been deleted.
+- The daemon is installed and enabled: `clei-framectl status` shows it, and
+  `make deploy` upgrades it.
 - `bluez-firmware` is installed; without it the Bluetooth address is the
   placeholder `AA:AA:AA:AA:AA:AA`.
 - `~/lab-venv` plus `~/lab/` hold the experiment scripts.

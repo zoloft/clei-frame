@@ -3,8 +3,8 @@
 | | |
 | --- | --- |
 | Last updated | 2026-11-19 |
-| Current position | M1 complete, gate G1 met. M2 under way: the package builds, installs on the frame and runs as a service. |
-| Next task | M2-04 (settings model) |
+| Current position | M2 mostly built: package, pipeline, library, control socket and CLI work on the frame. Blocked on O14 for battery operation. |
+| Next task | M2-12 (buttons in the daemon); O14 decides whether the frame can cut power |
 | Blocked on | Nothing |
 
 Keep this table current: it is the first thing read when work resumes.
@@ -318,10 +318,13 @@ top to bottom and filled in as it runs.
   T17, T18 and T19, and the runbook results in `validation/m1-hardware.md`.
   No hardware change was needed.
 
-**Gate G1: met 2026-11-19.** Ten clean cycles (boot ~45 s, panel refresh,
-halt, power cut in 9-10 s) with one press each; one attempt was aborted because
-a light tap was not registered, and a firm half-second press was needed.
-Nothing in M2 or later has to be built on an unproven stack any more.
+**Gate G1: met for boot, halt and power cut; the refresh criterion was not actually met.** Ten cycles each booted in ~45 s, halted, and had power cut in 9-10 s, with one
+press each. The panel did **not** change during those cycles: the refresh wait
+returned between internal phases and the image was never written, which the
+captions showed afterwards. The refresh path was fixed later (T21) and
+validated on a real photo, but the ten-cycle soak has not been repeated with
+the fix in place. Treat the boot/halt/cut half as proven and the refresh half
+as validated separately.
 
 #### M2. Display pipeline and photo library
 
@@ -337,32 +340,34 @@ Everything here works without a network. Control is through the CLI over SSH.
   marked block in `config.txt` (SPI, I2C, `spi0-0cs`, and whatever G1
   requires), says when a reboot is needed. Called from `postinst`; the block
   is removed on purge.
-- [ ] **M2-04** Settings: typed model, layering per T14, unit tests.
-- [ ] **M2-05** Device identity: UUID derived from the Pi serial number so it
+- [x] **M2-04** Settings: typed model, layering per T14, unit tests.
+- [x] **M2-05** Device identity: UUID derived from the Pi serial number so it
   survives reflashing, random and persisted if no serial; short ID; default
   hostname string.
-- [ ] **M2-06** Storage: SQLite schema with versioned migrations, photo file
+- [x] **M2-06** Storage: SQLite schema with versioned migrations, photo file
   layout, atomic file writes. Tests include interrupted writes.
-- [ ] **M2-07** Display interface with two implementations: the inky adapter
+- [x] **M2-07** Display interface with two implementations: the inky adapter
   (pins, SPI clock and speed from settings; exclusive access; timing metrics)
   and a simulator that writes PNG files.
-- [ ] **M2-08** Image pipeline: bounded decode (size limits, reduced-size JPEG
+- [x] **M2-08** Image pipeline: bounded decode (size limits, reduced-size JPEG
   decoding), EXIF orientation, frame orientation, fit modes (cover, contain
   with background), resize, tone controls, six-colour dithering to a
   palettised PNG, thumbnail. Golden-image tests.
-- [ ] **M2-09** Screen renderer: ready dialogue, setup screen with QR and
+- [x] **M2-09** Screen renderer: ready dialogue, setup screen with QR and
   code, information screen, error screen. Golden-image tests.
-- [ ] **M2-10** Job queue: one worker serialises ingest and refresh jobs,
+- [x] **M2-10** Job queue: one worker serialises ingest and refresh jobs,
   merges repeated button presses, reports progress.
-- [ ] **M2-11** Library service: add, list, delete, reorder, current, next,
+- [x] **M2-11** Library service: add, list, delete, reorder, current, next,
   previous (wrapping), show.
-- [ ] **M2-12** Inky buttons and LED: edge events, debounce, mapping from
-  settings (default per O9), LED patterns for booting and busy.
-- [ ] **M2-13** Application skeleton serving only the local control socket,
+- [ ] **M2-12** Inky buttons and LED in the daemon: edge events, debounce
+  (T19), mapping from settings (default per O9), LED patterns for booting and
+  busy. The lines and the debounce timing are already validated by
+  `tools/lab/buttons_watch.py`; what is missing is the backend side.
+- [x] **M2-13** Application skeleton serving only the local control socket,
   and `clei-framectl` as its client: `status`, `photo add|list|rm|show|next|prev`,
   `screen ready|setup|info`, `display test-pattern`. M4 later adds the network
   listener to the same application.
-- [ ] **M2-14** Ready-dialogue sequence per D3: show, wait five seconds after
+- [x] **M2-14** Ready-dialogue sequence per D3: show, wait five seconds after
   the refresh completes, restore the photo. A button press during the dialogue
   goes straight to the requested photo.
 - [ ] **M2-15** Measure on the Zero W: ingest time for a 12-megapixel JPEG,
@@ -376,6 +381,11 @@ Everything here works without a network. Control is through the CLI over SSH.
 *Done when:* with the daemon installed from the `.deb`, photos added with the
 CLI appear correctly on the panel, the Inky buttons cycle them, and the user
 has signed the display checklist.
+
+**Status 2026-11-19:** photos added over the CLI appear on the panel and the
+user accepted the quality at normal speed; buttons in the daemon, the ingest
+timing measurement (M2-15), the O4 decision (M2-16) and the full checklist
+(M2-17) are still open.
 
 #### M3. Power lifecycle
 
@@ -599,6 +609,7 @@ each platform, with no SSH.
 | DietPi preinstalled-image procedure is brittle | No offline first boot | Spike M6-03; fall back to DietPi's own build script |
 | Remote session lost when the frame powers off | Stalled development | Stay-awake controls M3-06; flag file works from the SD card |
 | JVM Bluetooth on macOS | No macOS BLE | Spike M7-03; fallback in T13 |
+| GPIO17 shared with the Witty Pi | No power cut, or a wedged panel; blocks battery operation | Never drive it (T20); hardware reroute in O14 |
 | No Apple developer account | iOS and macOS apps cannot be distributed; iPhone test builds expire weekly | Develop with a free Apple ID; O8 before M9-01 |
 | GitHub Actions minutes on a private repository | Image and macOS builds exhaust the monthly allowance | Build images only on tags; keep every build runnable locally; O12 |
 
