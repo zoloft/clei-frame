@@ -21,7 +21,7 @@ from clei_frame.config import load as load_settings
 from clei_frame.control import FrameService, serve
 from clei_frame.domain.jobs import Worker
 from clei_frame.domain.library import Library, LibrarySettings
-from clei_frame.hw.display import open_display
+from clei_frame.hw.display import DisplayError, open_display
 from clei_frame.identity import resolve_identity
 from clei_frame.imaging import screens
 from clei_frame.paths import Paths
@@ -100,11 +100,23 @@ class Frame:
             self.identity.short_id,
             len(self.library.photos()),
         )
-        if self._show_ready:
-            await self._draw_ready_screen()
-        else:
-            await self.service.show_current()
+        await self._draw_startup_screen()
         return server
+
+    async def _draw_startup_screen(self) -> None:
+        """Draw something, but never let a panel fault stop the daemon.
+
+        A frame whose panel fails to refresh is still reachable, still
+        configurable and still worth running: the app can be told to try
+        again, and the log explains what happened.
+        """
+        try:
+            if self._show_ready:
+                await self._draw_ready_screen()
+            else:
+                await self.service.show_current()
+        except DisplayError as error:
+            logger.error("could not draw the startup screen: %s", error)
 
     async def _draw_ready_screen(self) -> None:
         """Show the ready dialogue, leave it up, then go back to the photo.

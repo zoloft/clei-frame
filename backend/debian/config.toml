@@ -19,8 +19,8 @@ speed = "fast"
 # borders.
 fit = "cover"
 
-# Extra colour saturation applied before dithering, 0.0 to 2.0.
-tone = 1.0
+# Colour saturation before dithering: 0.0 is pale, 1.0 fully saturated.
+tone = 0.5
 
 [power]
 # Seconds without activity before the frame shuts down and the Witty Pi cuts

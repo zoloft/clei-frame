@@ -5,8 +5,11 @@
 #   clei-frame-setup --apply     add the managed block to config.txt
 #   clei-frame-setup --revert    remove it
 #
-# Only the lines between the BEGIN/END markers are touched. Everything else in
-# config.txt is left alone, and a backup is written next to it.
+# Only lines between the BEGIN/END markers are written by this script, and a
+# line that already exists elsewhere in config.txt is never duplicated: some
+# overlays (spi0-0cs among them) break when applied twice, and a duplicated
+# dtparam silently wins over nothing at all. A backup is written next to the
+# file before the first change.
 #
 # Called from the package's postinst; also safe to run by hand.
 set -eu
@@ -23,7 +26,7 @@ for arg in "$@"; do
         --revert) mode=revert ;;
         --quiet) quiet=1 ;;
         -h|--help)
-            sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *)
@@ -35,8 +38,14 @@ done
 
 [ -n "$mode" ] || { echo "clei-frame-setup: one of --check, --apply, --revert is required" >&2; exit 2; }
 
-CONFIG=/boot/firmware/config.txt
-[ -f "$CONFIG" ] || CONFIG=/boot/config.txt
+# The path can be overridden so the script can be tested against a file in a
+# temporary directory; on a frame it is always the real boot configuration.
+if [ -n "${CLEI_FRAME_SETUP_CONFIG:-}" ]; then
+    CONFIG=$CLEI_FRAME_SETUP_CONFIG
+else
+    CONFIG=/boot/firmware/config.txt
+    [ -f "$CONFIG" ] || CONFIG=/boot/config.txt
+fi
 if [ ! -f "$CONFIG" ]; then
     echo "clei-frame-setup: no Raspberry Pi boot configuration found, nothing to do"
     exit 0
@@ -67,28 +76,37 @@ required_lines() {
     fi
 }
 
-# Lines between the markers, without the markers.
-current_block() {
+without_block() {
+    sed "/^$BEGIN\$/,/^$END\$/d" "$CONFIG"
+}
+
+block_lines() {
     sed -n "/^$BEGIN\$/,/^$END\$/p" "$CONFIG" | sed '1d;$d'
 }
 
 missing_lines() {
-    block=$(current_block || true)
+    present=$(without_block | sed 's/[[:space:]]*$//')
+    block=$(block_lines || true)
     for line in $(required_lines); do
-        printf '%s\n' "$block" | grep -qxF "$line" || echo "$line"
+        printf '%s\n' "$present" | grep -qxF "$line" && continue
+        printf '%s\n' "$block" | grep -qxF "$line" && continue
+        echo "$line"
     done
 }
 
 write_block() {
+    # Lines we need that exist nowhere else in the file.
+    additions=$(missing_lines)
     work=$(mktemp)
-    # Everything outside our block, then the block.
-    sed "/^$BEGIN\$/,/^$END\$/d" "$CONFIG" > "$work"
-    {
-        echo "$BEGIN"
-        required_lines
-        echo "$END"
-    } >> "$work"
-    cp "$CONFIG" "$CONFIG.clei-frame-backup"
+    without_block > "$work"
+    if [ -n "$additions" ]; then
+        {
+            echo "$BEGIN"
+            printf '%s\n' $additions
+            echo "$END"
+        } >> "$work"
+    fi
+    [ -f "$CONFIG.clei-frame-backup" ] || cp "$CONFIG" "$CONFIG.clei-frame-backup"
     cat "$work" > "$CONFIG"
     rm -f "$work"
 }
@@ -119,7 +137,10 @@ case "$mode" in
             say "nothing to remove from $CONFIG"
             exit 0
         fi
-        sed -i "/^$BEGIN\$/,/^$END\$/d" "$CONFIG"
+        work=$(mktemp)
+        without_block > "$work"
+        cat "$work" > "$CONFIG"
+        rm -f "$work"
         say "removed the Clei Frame block from $CONFIG"
         say "a reboot is needed for the changes to take effect"
         exit 0

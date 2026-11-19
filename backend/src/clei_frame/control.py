@@ -125,9 +125,26 @@ class FrameService:
 
     async def add_photo(self, path: str, title: str = "") -> dict[str, Any]:
         photo, created = await asyncio.to_thread(self.library.add, Path(path), title=title)
+
+        # The photo is stored. Whether the panel managed to draw it is a
+        # separate fact, and the caller is told which happened.
+        shown = False
+        display_error = None
         if self.library.current() is None:
-            await self.show_photo(photo)
-        return {"photo": self._photo_dict(photo), "created": created}
+            try:
+                await self.show_photo(photo)
+                shown = True
+            except DisplayError as error:
+                display_error = str(error)
+
+        result: dict[str, Any] = {
+            "photo": self._photo_dict(photo),
+            "created": created,
+            "shown": shown,
+        }
+        if display_error:
+            result["display_error"] = display_error
+        return result
 
     async def delete_photo(self, photo_id: str) -> dict[str, Any]:
         current = self.library.current()

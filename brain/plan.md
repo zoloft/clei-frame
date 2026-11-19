@@ -3,8 +3,8 @@
 | | |
 | --- | --- |
 | Last updated | 2026-11-19 |
-| Current position | M1 complete and gate G1 met: the frame wakes on the switch, refreshes the panel, halts and has its power cut, ten times in a row. |
-| Next task | M2-01 (Debian packaging skeleton) |
+| Current position | M1 complete, gate G1 met. M2 under way: the package builds, installs on the frame and runs as a service. |
+| Next task | M2-04 (settings model) |
 | Blocked on | Nothing |
 
 Keep this table current: it is the first thing read when work resumes.
@@ -327,13 +327,13 @@ Nothing in M2 or later has to be built on an unproven stack any more.
 
 Everything here works without a network. Control is through the CLI over SSH.
 
-- [ ] **M2-01** Packaging skeleton in `backend/debian/`: `Architecture: all`,
+- [x] **M2-01** Packaging skeleton in `backend/debian/`: `Architecture: all`,
   dependencies per T3 plus `fonts-dejavu-core` (the board has no fonts),
   vendoring of hash-pinned `inky` and `gpiodevice`, launchers, unit file,
   conffile. `make deb` builds in the container and runs lintian.
-- [ ] **M2-02** `make deploy`: copy the `.deb`, `apt install` it, restart the
-  service, follow the log.
-- [ ] **M2-03 (confirm)** `clei-frame-setup --check | --apply`: maintains a
+- [x] **M2-02** `make deploy`: copy the `.deb`, `apt install` it, restart the
+  service, follow the log. Done against the frame on 2026-11-19.
+- [x] **M2-03** `clei-frame-setup --check | --apply | --revert`: maintains a
   marked block in `config.txt` (SPI, I2C, `spi0-0cs`, and whatever G1
   requires), says when a reboot is needed. Called from `postinst`; the block
   is removed on purge.
