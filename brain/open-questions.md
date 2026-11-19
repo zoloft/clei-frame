@@ -86,6 +86,21 @@ record the answer as a decision in [`decisions.md`](decisions.md).
   others.
 - **Needed by:** not blocking. Revisit at M6-09.
 
+### O13. May the frame's boot path be trimmed?
+
+- **Why it matters:** boot takes 42 s, and the critical chain spends 13.8 s in
+  `NetworkManager`, which manages nothing on this system (`wlan0` is unmanaged;
+  ifupdown owns it). Dropping it, `NetworkManager-wait-online`,
+  `console-setup`, `keyboard-setup` and the tty1 getty, and starting the
+  daemon before `network-online.target`, could remove most of the delay
+  between the switch press and the ready screen.
+- **Risk:** changing network or boot configuration on the only reachable
+  board. Needs a way back: a second SD card, or a boot-partition flag that
+  restores defaults.
+- **Recommendation:** yes, but done in M3-09 with a prepared rollback, one
+  unit at a time, measuring after each.
+- **Needed by:** M3-09.
+
 ## Resolved
 
 | ID | Question | Answer | Date | Decision |
