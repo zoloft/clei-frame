@@ -17,6 +17,10 @@ backend/debian/clei-frame/
 backend/debian/files
 backend/debian/*.substvars
 backend/debian/debhelper-build-stamp
+backend/build/
+clei-frame_*.deb
+clei-frame_*.buildinfo
+clei-frame_*.changes
 
 # Image builder outputs
 image/out/

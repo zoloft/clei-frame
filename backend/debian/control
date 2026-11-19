@@ -1,0 +1,40 @@
+Source: clei-frame
+Section: misc
+Priority: optional
+Maintainer: zoloft <zoloft@orcod.io>
+Build-Depends: debhelper-compat (= 13), dh-python, python3, python3-pip
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+Homepage: https://github.com/zoloft/clei-frame
+
+Package: clei-frame
+Architecture: all
+Depends: ${misc:Depends},
+ python3 (>= 3.13),
+ python3-starlette,
+ python3-uvicorn,
+ python3-pydantic,
+ python3-numpy,
+ python3-pil,
+ python3-spidev,
+ python3-smbus2,
+ python3-libgpiod,
+ python3-dbus-fast,
+ python3-zeroconf,
+ python3-cryptography,
+ python3-qrcode,
+ python3-tomli-w,
+ python3-yaml,
+ fonts-dejavu-core
+Recommends: bluez, bluez-firmware
+Description: battery-powered e-ink photo frame
+ Backend for a photo frame built from a Raspberry Pi Zero class board, a
+ Pimoroni Inky Impression 13.3" panel and a UUGear Witty Pi 4 Mini.
+ .
+ It keeps a library of photos, renders them for a six-colour e-paper panel,
+ exposes one API over HTTP and Bluetooth, and powers the frame off when it
+ goes idle. The two pure-Python libraries Debian does not package are
+ vendored inside the package, under /usr/lib/clei-frame/vendor.
+ .
+ Bluetooth needs a controller with a real address: install bluez-firmware on
+ Raspberry Pi boards, or the adapter reports AA:AA:AA:AA:AA:AA.

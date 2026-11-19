@@ -1,0 +1,127 @@
+#!/bin/sh
+# Keep the boot configuration a Clei Frame needs, and say when one is missing.
+#
+#   clei-frame-setup --check     report what is missing, exit 1 if anything is
+#   clei-frame-setup --apply     add the managed block to config.txt
+#   clei-frame-setup --revert    remove it
+#
+# Only the lines between the BEGIN/END markers are touched. Everything else in
+# config.txt is left alone, and a backup is written next to it.
+#
+# Called from the package's postinst; also safe to run by hand.
+set -eu
+
+BEGIN='# BEGIN clei-frame (managed by clei-frame-setup)'
+END='# END clei-frame'
+
+quiet=0
+mode=''
+for arg in "$@"; do
+    case "$arg" in
+        --check) mode=check ;;
+        --apply) mode=apply ;;
+        --revert) mode=revert ;;
+        --quiet) quiet=1 ;;
+        -h|--help)
+            sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *)
+            echo "clei-frame-setup: unknown argument: $arg" >&2
+            exit 2
+            ;;
+    esac
+done
+
+[ -n "$mode" ] || { echo "clei-frame-setup: one of --check, --apply, --revert is required" >&2; exit 2; }
+
+CONFIG=/boot/firmware/config.txt
+[ -f "$CONFIG" ] || CONFIG=/boot/config.txt
+if [ ! -f "$CONFIG" ]; then
+    echo "clei-frame-setup: no Raspberry Pi boot configuration found, nothing to do"
+    exit 0
+fi
+
+say() { [ "$quiet" -eq 1 ] || echo "$@"; }
+
+# A Witty Pi answers at 0x08 on i2c-1. The TXD overlay is only safe on a board
+# that has one: on boards where GPIO14 carries the serial console, claiming it
+# as an LED would break that console.
+has_witty_pi() {
+    python3 - <<'PY' >/dev/null 2>&1
+from smbus2 import SMBus
+try:
+    with SMBus(1) as bus:
+        bus.read_byte_data(0x08, 0)
+except OSError:
+    raise SystemExit(1)
+PY
+}
+
+required_lines() {
+    echo 'dtparam=spi=on'
+    echo 'dtparam=i2c_arm=on'
+    echo 'dtoverlay=spi0-0cs'
+    if has_witty_pi; then
+        echo 'dtoverlay=gpio-led,gpio=14,label=witty-txd,trigger=default-on'
+    fi
+}
+
+# Lines between the markers, without the markers.
+current_block() {
+    sed -n "/^$BEGIN\$/,/^$END\$/p" "$CONFIG" | sed '1d;$d'
+}
+
+missing_lines() {
+    block=$(current_block || true)
+    for line in $(required_lines); do
+        printf '%s\n' "$block" | grep -qxF "$line" || echo "$line"
+    done
+}
+
+write_block() {
+    work=$(mktemp)
+    # Everything outside our block, then the block.
+    sed "/^$BEGIN\$/,/^$END\$/d" "$CONFIG" > "$work"
+    {
+        echo "$BEGIN"
+        required_lines
+        echo "$END"
+    } >> "$work"
+    cp "$CONFIG" "$CONFIG.clei-frame-backup"
+    cat "$work" > "$CONFIG"
+    rm -f "$work"
+}
+
+case "$mode" in
+    check)
+        missing=$(missing_lines)
+        if [ -z "$missing" ]; then
+            say "boot configuration is complete ($CONFIG)"
+            exit 0
+        fi
+        say "missing from $CONFIG:"
+        printf '  %s\n' $missing
+        exit 1
+        ;;
+    apply)
+        if [ -z "$(missing_lines)" ]; then
+            say "boot configuration already complete ($CONFIG)"
+            exit 0
+        fi
+        write_block
+        say "boot configuration updated ($CONFIG, backup in $CONFIG.clei-frame-backup)"
+        say "a reboot is needed for the changes to take effect"
+        exit 0
+        ;;
+    revert)
+        if ! grep -qxF "$BEGIN" "$CONFIG"; then
+            say "nothing to remove from $CONFIG"
+            exit 0
+        fi
+        sed -i "/^$BEGIN\$/,/^$END\$/d" "$CONFIG"
+        say "removed the Clei Frame block from $CONFIG"
+        say "a reboot is needed for the changes to take effect"
+        exit 0
+        ;;
+esac

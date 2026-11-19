@@ -22,10 +22,10 @@ DOCKER_RUN := $(DOCKER_BASE) -w /src/$(BACKEND) $(DEV_IMAGE)
 DOCKER_RUN_ROOT := $(DOCKER_BASE) -w /src $(DEV_IMAGE)
 
 .PHONY: help container lint format test types check \
-        deb deploy logs pi hil api-test image clean
+        deb deploy vendor-hashes logs pi hil api-test image clean
 
 help: ## Show this help
-	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 container: ## Build the Debian 13 development container
 	docker build -f devcontainer/Dockerfile -t $(DEV_IMAGE) .
@@ -33,6 +33,7 @@ container: ## Build the Debian 13 development container
 lint: ## Check formatting and lint
 	$(DOCKER_RUN_ROOT) ruff format --check .
 	$(DOCKER_RUN_ROOT) ruff check .
+	$(DOCKER_RUN) python3 tools/check-deps.py
 
 format: ## Apply formatting and safe lint fixes
 	$(DOCKER_RUN_ROOT) ruff format .
@@ -47,10 +48,18 @@ types: ## Type-check the backend
 check: lint test ## Lint and test; what CI runs
 
 deb: ## Build the Debian package
-	@echo "make deb is not available yet; see task M2-01 in brain/plan.md" >&2; exit 1
+	$(DOCKER_RUN) dpkg-buildpackage -us -uc -b
+	$(DOCKER_RUN_ROOT) lintian --fail-on error --tag-display-limit 0 clei-frame_*.deb
+	@ls -l clei-frame_*.deb
 
 deploy: ## Install the current build on the frame
-	@echo "make deploy is not available yet; see task M2-02 in brain/plan.md" >&2; exit 1
+	HOST=$(PI_HOST) bash tools/deploy.sh
+
+vendor-hashes: ## Print hashes for the vendored wheel versions
+	$(DOCKER_RUN) bash -c 'rm -rf /tmp/v && python3 -m pip download --no-deps \
+		--only-binary :all: --dest /tmp/v \
+		$$(grep -vE "^(#|--)" vendor/requirements.txt | sed "s/ --hash.*//") \
+		>/dev/null && sha256sum /tmp/v/*.whl'
 
 logs: ## Follow the daemon log on the frame
 	ssh -t $(PI_HOST) 'sudo journalctl -u clei-frame -f --no-pager'

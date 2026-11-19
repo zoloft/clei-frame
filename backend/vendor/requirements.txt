@@ -1,0 +1,14 @@
+# Wheel-only dependencies vendored into the .deb.
+#
+# Everything else the backend needs is a Debian 13 package (see
+# ../apt-dependencies.txt). These two are not packaged in Debian, so they are
+# downloaded at package build time, verified against these hashes, and
+# installed under /usr/lib/clei-frame/vendor instead of the system
+# dist-packages. See decision T3.
+#
+# To update: change the version here, run
+#   make vendor-hashes
+# and commit the new hashes. Never apply a hash you did not get from a build.
+--
+inky==2.6.0 --hash=sha256:3fd163e937f14f973e593a69e9558eba6fe666d5e46a17e7a82ff30849d7d009
+gpiodevice==0.1.0 --hash=sha256:4d1716ebed3068dd233e9851612773cbdf7a194289b8ea0aaf712f2fe90b1adb

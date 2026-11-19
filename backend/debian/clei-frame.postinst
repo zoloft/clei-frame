@@ -1,0 +1,21 @@
+#!/bin/sh
+# Pre-compile the backend in place. The package deliberately does not install
+# into the system dist-packages, so dh_python3 does not do this for us, and a
+# frame that boots several times an hour cannot afford to compile on every
+# start.
+set -e
+
+if [ "$1" = "configure" ]; then
+    python3 -m compileall -q /usr/lib/clei-frame >/dev/null 2>&1 || true
+
+    # Add the boot settings the panel needs, without touching anything else in
+    # config.txt. The script keeps a backup and prints whether a reboot is
+    # needed; it never reboots.
+    if command -v clei-frame-setup >/dev/null 2>&1; then
+        clei-frame-setup --apply || true
+    fi
+fi
+
+#DEBHELPER#
+
+exit 0

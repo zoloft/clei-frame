@@ -1,0 +1,22 @@
+[Unit]
+Description=Clei Frame
+Documentation=https://github.com/zoloft/clei-frame
+# Deliberately independent of the network: the frame must be able to draw and
+# report long before Wi-Fi or mDNS are up, and every second before the panel
+# shows something is a second the user waits.
+After=local-fs.target
+Wants=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/clei-frame
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=5
+# /var/lib/clei-frame and /run/clei-frame, created and owned by systemd.
+StateDirectory=clei-frame
+StateDirectoryMode=0750
+RuntimeDirectory=clei-frame
+
+[Install]
+WantedBy=multi-user.target

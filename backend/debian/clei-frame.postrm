@@ -1,0 +1,11 @@
+#!/bin/sh
+# Remove what the package created outside its own directories.
+set -e
+
+if [ "$1" = "purge" ]; then
+    rm -rf /var/lib/clei-frame /etc/clei-frame /run/clei-frame
+fi
+
+#DEBHELPER#
+
+exit 0

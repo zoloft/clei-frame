@@ -1,0 +1,7 @@
+#!/bin/sh
+# Run the daemon from the installed location, with the vendored libraries on
+# the path. Nothing is imported from a source checkout on the frame.
+set -eu
+PYTHONPATH=/usr/lib/clei-frame/vendor:/usr/lib/clei-frame${PYTHONPATH:+:$PYTHONPATH}
+export PYTHONPATH
+exec python3 -m clei_frame "$@"

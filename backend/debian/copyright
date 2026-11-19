@@ -1,0 +1,15 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: clei-frame
+Source: https://github.com/zoloft/clei-frame
+
+Files: *
+Copyright: 2026 zoloft
+License: MIT
+
+Files: vendor/inky-*
+Copyright: Pimoroni Ltd
+License: MIT
+
+Files: vendor/gpiodevice-*
+Copyright: Pimoroni Ltd
+License: MIT

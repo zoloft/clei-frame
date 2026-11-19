@@ -1,0 +1,36 @@
+# Settings for the Clei Frame daemon.
+#
+# This file is a Debian conffile: edits survive package upgrades, and dpkg
+# asks before replacing it. Settings changed through the app are stored
+# separately, in /var/lib/clei-frame/clei-frame.db, and take precedence over
+# what is written here. The precedence is: built-in defaults, then this file,
+# then the database (decision T14).
+
+[frame]
+# Name shown in the app and on the pairing screen. Empty means the hostname.
+name = ""
+
+[display]
+# normal, medium or fast. Fast takes about 11 s per full refresh on a Zero W
+# and the user chose it for everything (decision D17).
+speed = "fast"
+
+# How photos are fitted to the 1600x1200 panel: cover crops, contain adds
+# borders.
+fit = "cover"
+
+# Extra colour saturation applied before dithering, 0.0 to 2.0.
+tone = 1.0
+
+[power]
+# Seconds without activity before the frame shuts down and the Witty Pi cuts
+# power. Zero disables the timer.
+idle_seconds = 180
+
+# Set to false on a frame with no Witty Pi, or while developing, so the daemon
+# never powers the system off.
+manage_power = true
+
+[api]
+# Port for HTTP on the local network.
+port = 8080

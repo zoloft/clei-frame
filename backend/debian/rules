@@ -1,0 +1,48 @@
+#!/usr/bin/make -f
+# Debian packaging for clei-frame.
+#
+# Run as `make deb` from the repository root, which does this inside the
+# Debian 13 development container. The package is Architecture: all: the code
+# is pure Python, the runtime libraries come from Debian, and the two missing
+# ones are vendored (see vendor/requirements.txt).
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	rm -rf build/vendor
+	sh tools/vendor-wheels.sh build/vendor
+
+override_dh_auto_test:
+	# Unit tests run in CI and in `make check`; the package build stays
+	# focused on producing the archive.
+
+override_dh_auto_install:
+	install -d debian/clei-frame/usr/lib/clei-frame
+	cp -a src/clei_frame debian/clei-frame/usr/lib/clei-frame/
+	cp -a build/vendor debian/clei-frame/usr/lib/clei-frame/vendor
+	find debian/clei-frame -name '__pycache__' -type d -prune -exec rm -rf {} +
+	find debian/clei-frame -name '*.pyc' -delete
+
+	install -d debian/clei-frame/usr/bin
+	install -m 0755 debian/launchers/clei-frame debian/clei-frame/usr/bin/clei-frame
+	install -m 0755 debian/launchers/clei-framectl debian/clei-frame/usr/bin/clei-framectl
+
+	install -d debian/clei-frame/usr/sbin
+	install -m 0755 debian/clei-frame-setup debian/clei-frame/usr/sbin/clei-frame-setup
+
+	install -d debian/clei-frame/etc/clei-frame
+	install -m 0644 debian/config.toml debian/clei-frame/etc/clei-frame/config.toml
+
+	install -d debian/clei-frame/usr/share/doc/clei-frame
+	install -m 0644 ../README.md debian/clei-frame/usr/share/doc/clei-frame/README.md
+
+override_dh_clean:
+	rm -rf build
+	dh_clean
+
+override_dh_installsystemd:
+	dh_installsystemd --name=clei-frame
+
+override_dh_builddeb:
+	dh_builddeb -- -Zxz

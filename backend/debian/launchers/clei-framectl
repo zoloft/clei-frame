@@ -1,0 +1,6 @@
+#!/bin/sh
+# Control CLI for a running Clei Frame.
+set -eu
+PYTHONPATH=/usr/lib/clei-frame/vendor:/usr/lib/clei-frame${PYTHONPATH:+:$PYTHONPATH}
+export PYTHONPATH
+exec python3 -m clei_frame.cli "$@"
