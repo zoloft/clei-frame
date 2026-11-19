@@ -10,12 +10,15 @@ record the answer as a decision in [`decisions.md`](decisions.md).
 
 ### O14. How should GPIO17 be resolved, now that it blocks battery operation?
 
-- **What happened:** pulsing SYS_UP on GPIO17, which is what the Witty Pi needs
-  before it will cut power, fights the panel's BUSY line on the same pin. The
-  Witty Pi then holds the line low, every refresh looks unfinished, the panel
-  is powered down mid-refresh, and it ignores commands until the whole stack
-  is power-cycled. This is measured, not theory: see `hardware.md` sections 3
-  and 6.
+- **What happened:** one SYS_UP pulse on GPIO17, which is what the Witty Pi
+  needs before it will cut power, makes the MCU hold that line low. It is the
+  panel's BUSY line, so every refresh then looks unfinished, the panel is
+  powered down mid-refresh, and it stops answering until the MCU is
+  power-cycled. A powered Witty without a pulse is harmless. All measured with
+  `tools/lab/panel_health.py`; see `hardware.md` sections 3 and 6.
+- **Also measured:** the Waveshare SW6106 HAT cannot cut power in software, and
+  its 40 mA sleep cut-off did not fire when the Pi halted, so a battery alone
+  does not switch the frame off.
 - **Options:** mains only for now; cut the Inky's GPIO17 pin and wire BUSY to a
   free GPIO (about ten minutes with a soldering iron, and the driver takes
   `busy_pin` as a parameter); a series resistor in the SYS_UP path (cheap,

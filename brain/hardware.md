@@ -426,31 +426,39 @@ with the HAT's own 40-pin 5 V pins (2 and 4) taped so it cannot feed the rail
 as well. The Witty then answers at `0x08`, holds TXD high through the
 `witty-txd` LED, and the rail measures 5.03 V.
 
-### Measured behaviour of GPIO17 with the Witty powered
+### Measured behaviour of GPIO17, and what actually wedges the panel
 
-With the Witty powered through its USB-C and no SYS_UP pulse sent in that boot,
-GPIO17 still read **driven low** (low with both a pull-up and a pull-down), and
-the panel did not refresh. Yet the same stack worked earlier in the day with
-the Witty powered the same way, which means this is not "a powered Witty always
-clamps the line".
+Final state of the investigation, measured with `tools/lab/panel_health.py`:
 
-The two states differ in that the earlier working session had never sent SYS_UP
-to that MCU. That is worth one clean experiment: power the Witty, touch nothing,
-and probe GPIO17 *before* any pulse is ever sent.
+| Condition | GPIO17 | Panel |
+| --- | --- | --- |
+| Witty powered, no SYS_UP since its last power cycle | **floating** | refreshes, BUSY behaves |
+| Witty powered, after a SYS_UP pulse | **driven low** | no refresh at all, BUSY never goes high |
+| Witty inert (back-fed), no pulse | floating | refreshes |
 
-### Current fault, unresolved
+So a powered Witty is harmless. It is the **SYS_UP pulse** that makes the MCU
+hold GPIO17 low, which clamps the panel's BUSY line; from then on every refresh
+looks unfinished, the driver powers the panel down mid-refresh, and the
+controller stops answering until the MCU is power-cycled. That is the O14
+conflict, now measured rather than inferred.
 
-Right now the panel's I2C EEPROM answers (`0x50`) but SPI does not reach it,
-and BUSY is held low; no refresh succeeds even at 2 MHz with a 40 s wait:
+`tools/lab/panel_health.py` prints exactly this: EEPROM answered, SPI pins
+muxed, every other panel pin floating, GPIO17 "driven low", BUSY never high
+during a refresh. When the frame is healthy it prints "panel looks healthy"
+with BUSY high for most samples after a refresh.
 
-- `/dev/spidev0.0` present, GPIO 9/10/11 muxed `alt0` for `20204000.spi`
-- `i2cdetect`: `0x08` (Witty) and `0x50` (panel EEPROM) only
-- rail 5.03 V, 0.02 A at idle
-- `spi-bcm2835 20204000.spi: there is not valid maps for state default` also
-  appears in boots where the panel worked, so it is noise, not the cause
+### What the fault looked like, and what it was not
 
-That combination — I2C alive, SPI silent, through two stacked connectors —
-points at a lifted SPI pin rather than a dead panel.
+The episode that cost an hour had the panel ignoring every refresh while its
+EEPROM kept answering. Ruled out along the way: a lifted connector (reseating
+changed nothing), a discharged latch (30 s and 5 minutes off changed nothing),
+a slower SPI clock (2 MHz changed nothing), and the SPI overlay
+(`spi-bcm2835 ... not valid maps` appears in healthy boots too, so it is
+noise). The cause was the SYS_UP pulse, as above: the panel was fine the whole
+time.
+
+Lesson for the next fault of this kind: run `panel_health.py` first. It
+separates "no power", "no SPI", "BUSY clamped" and "panel stuck" in one pass.
 
 ## Experiment log
 
