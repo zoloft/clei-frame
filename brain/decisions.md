@@ -125,6 +125,21 @@ Photo library and run-time state live in one SQLite file so a power cut cannot
 leave a half-written manifest. Settings resolve as: built-in defaults, then
 `/etc/clei-frame/config.toml`, then values changed through the API.
 
+### T15. Bluetooth firmware is a prerequisite, not a package dependency
+
+BLE only works when the controller has a real address, which needs
+`bluez-firmware` from the non-free section. The `.deb` does not depend on it
+(a Debian package should stay installable from main alone), but the images
+ship it, the documentation lists it, and the daemon refuses to advertise with
+a placeholder address and reports it as a configuration error.
+
+### T16. Never run `apt autoremove` on the frame
+
+The base image marks `bluez`, `build-essential` and others as automatically
+installed. Once the old prototype was purged, `autoremove` offered to remove
+`bluez` itself. Packages the project needs are marked manual, and the build
+and documentation never call `autoremove`.
+
 ## Open questions
 
 Open and resolved questions are tracked in
