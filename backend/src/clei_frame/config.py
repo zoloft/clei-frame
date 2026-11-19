@@ -31,7 +31,10 @@ class DisplaySettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     speed: Literal["normal", "medium", "fast"] = Field(
-        "fast", description="panel refresh mode; fast is about 11 s on a Zero W"
+        "normal", description="refresh mode for photos: normal measured best on the panel"
+    )
+    screen_speed: Literal["normal", "medium", "fast"] = Field(
+        "fast", description="refresh mode for text screens, where saturation does not matter"
     )
     fit: Literal["cover", "contain"] = Field("cover", description="how photos fill 1600x1200")
     tone: float = Field(

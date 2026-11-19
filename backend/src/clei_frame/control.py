@@ -61,8 +61,12 @@ class FrameService:
 
     # -- drawing -----------------------------------------------------------
 
-    async def paint(self, image) -> None:
-        await self.worker.submit("paint", lambda: asyncio.to_thread(self.display.show, image))
+    async def paint(self, image, speed: str | None = None) -> None:
+        """Draw an image, waiting until the panel has finished with it."""
+        chosen = speed or self.settings.display.speed
+        await self.worker.submit(
+            "paint", lambda: asyncio.to_thread(self.display.show, image, chosen)
+        )
 
     async def show_photo(self, photo: Photo) -> None:
         path = self.library.rendered_path(photo)
@@ -192,7 +196,8 @@ class FrameService:
             image = _test_pattern(size)
         else:
             raise CommandError(f"unknown screen: {kind}")
-        await self.paint(image)
+        # Text does not care about the saturation that fast mode trades away.
+        await self.paint(image, self.settings.display.screen_speed)
         return {"screen": kind}
 
     # -- dispatch ----------------------------------------------------------

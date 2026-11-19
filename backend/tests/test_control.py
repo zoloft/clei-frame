@@ -60,7 +60,7 @@ async def test_status_describes_the_frame(service: FrameService) -> None:
 
     assert result["identity"]["hostname"] == "eink-1a2b3c4d"
     assert result["display"]["size"] == [1600, 1200]
-    assert result["display"]["speed"] == "fast"
+    assert result["display"]["speed"] == "normal"
     assert result["photos"]["count"] == 0
 
 

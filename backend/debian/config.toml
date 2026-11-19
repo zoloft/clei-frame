@@ -11,9 +11,11 @@
 name = ""
 
 [display]
-# normal, medium or fast. Fast takes about 11 s per full refresh on a Zero W
-# and the user chose it for everything (decision D17).
-speed = "fast"
+# Refresh mode for photos: normal, medium or fast. On this panel fast is
+# quicker (about 11 s against 22 s) but visibly duller, so photos use normal
+# and text screens use fast.
+speed = "normal"
+screen_speed = "fast"
 
 # How photos are fitted to the 1600x1200 panel: cover crops, contain adds
 # borders.

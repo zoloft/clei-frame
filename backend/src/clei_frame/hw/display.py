@@ -32,10 +32,16 @@ logger = logging.getLogger(__name__)
 
 Size = tuple[int, int]
 
-# How long BUSY has to stay high before a refresh is believed to be finished,
-# and the point at which we give up waiting for it.
-STABLE_SECONDS = 0.5
-REFRESH_TIMEOUT = 90.0
+# How long BUSY has to stay high before a refresh is believed to be finished.
+# A shorter window is not enough: on this panel the line goes high for tens of
+# milliseconds between internal phases, and powering the panel down during one
+# of those gaps leaves the image unwritten and the controller latched.
+STABLE_SECONDS = 2.0
+
+# Give up waiting well after the slowest measured refresh (about 20 s at
+# normal speed), so that a panel whose BUSY line cannot be trusted still gets
+# powered down instead of hanging the frame.
+REFRESH_TIMEOUT = 45.0
 POLL_SECONDS = 0.02
 
 
@@ -76,6 +82,11 @@ def native_buffer(image: Image.Image) -> numpy.ndarray:
 def wait_until_ready(device: object, timeout: float = REFRESH_TIMEOUT) -> float:
     """Block until BUSY has been continuously high, returning the wait time.
 
+    If BUSY never settles within ``timeout`` the wait ends anyway, with a
+    warning: the refresh has certainly finished by then, and a frame that
+    refuses to power the panel down leaves it in an unknown state. This is
+    what happens when a stacked Witty Pi holds the shared BUSY line.
+
     Reads the line synchronously: see the module docstring for why there is no
     helper thread.
     """
@@ -93,31 +104,47 @@ def wait_until_ready(device: object, timeout: float = REFRESH_TIMEOUT) -> float:
         elif now - high_since >= STABLE_SECONDS:
             return now - start
         time.sleep(POLL_SECONDS)
-    raise DisplayError(f"the panel did not report ready within {timeout:.0f}s")
+
+    logger.warning("the panel never reported ready within %.0fs; powering it down anyway", timeout)
+    return time.monotonic() - start
+
+
+SPEEDS = {"normal": "NORMAL", "medium": "MEDIUM", "fast": "FAST"}
 
 
 class InkyDisplay:
     """The real panel, through the vendored `inky` driver."""
 
-    def __init__(self, *, speed: str = "fast") -> None:
+    def __init__(self, *, speed: str = "normal") -> None:
         try:
             from inky.inky_el133uf1 import Inky
         except ImportError as error:  # pragma: no cover - only on a machine without it
             raise DisplayError(f"the inky driver is not available: {error}") from error
 
-        speeds = {"normal": Inky.NORMAL, "medium": Inky.MEDIUM, "fast": Inky.FAST}
-        if speed not in speeds:
+        if speed not in SPEEDS:
             raise DisplayError(f"unknown refresh speed: {speed}")
 
-        self._device = Inky(speed=speeds[speed])
+        self._speeds = {
+            "normal": Inky.NORMAL,
+            "medium": Inky.MEDIUM,
+            "fast": Inky.FAST,
+        }
+        self._device = Inky(speed=self._speeds[speed])
         self.size: Size = (self._device.width, self._device.height)
         # Our wait replaces the library's; everything else stays the same.
         self._device._refresh_wait = lambda timeout=None: wait_until_ready(self._device)
         logger.info("panel ready: %sx%s, %s refresh", self.size[0], self.size[1], speed)
 
-    def show(self, image: Image.Image) -> None:
+    def show(self, image: Image.Image, speed: str | None = None) -> None:
         if image.size != self.size:
             raise DisplayError(f"image is {image.size}, panel is {self.size}")
+
+        if speed is not None:
+            if speed not in self._speeds:
+                raise DisplayError(f"unknown refresh speed: {speed}")
+            # The driver writes the PLL register on every setup(), so the mode
+            # can change between refreshes.
+            self._device.speed = self._speeds[speed]
 
         self._device.buf = native_buffer(image)
         started = time.monotonic()
@@ -148,9 +175,10 @@ class SimulatorDisplay:
         self._count = 0
         self.last_frame: Path | None = None
 
-    def show(self, image: Image.Image) -> None:
+    def show(self, image: Image.Image, speed: str | None = None) -> None:
         if image.size != self.size:
             raise DisplayError(f"image is {image.size}, panel is {self.size}")
+        self._speed = speed or "fast"
         self._count += 1
         self.last_frame = self._directory / f"frame-{self._count:04d}.png"
         image.save(self.last_frame)
@@ -160,7 +188,7 @@ class SimulatorDisplay:
         pass
 
 
-def open_display(*, simulate: bool, frame_directory: Path, speed: str = "fast") -> Display:
+def open_display(*, simulate: bool, frame_directory: Path, speed: str = "normal") -> Display:
     """The panel the daemon should talk to."""
     if simulate:
         return SimulatorDisplay(frame_directory)

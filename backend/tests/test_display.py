@@ -87,8 +87,8 @@ def test_wait_returns_once_the_line_has_settled(monkeypatch: pytest.MonkeyPatch)
     assert wait_until_ready(device, timeout=1.0) >= 0
 
 
-def test_wait_gives_up_when_the_panel_never_reports(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_wait_gives_up_without_raising(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A panel that never reports must still be powered down, not hang."""
     monkeypatch.setattr("clei_frame.hw.display.POLL_SECONDS", 0.001)
     device = FakeDevice([False])
-    with pytest.raises(DisplayError, match="did not report ready"):
-        wait_until_ready(device, timeout=0.05)
+    assert wait_until_ready(device, timeout=0.05) >= 0.05

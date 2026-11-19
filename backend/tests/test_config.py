@@ -18,7 +18,8 @@ def write_config(path: Path, text: str) -> Path:
 
 def test_defaults_when_nothing_exists(tmp_path: Path) -> None:
     settings = load(tmp_path / "missing.toml")
-    assert settings.display.speed == "fast"
+    assert settings.display.speed == "normal"
+    assert settings.display.screen_speed == "fast"
     assert settings.power.idle_seconds == 180
     assert settings.api.port == 8080
 
