@@ -129,7 +129,7 @@ def check_spi_mux(report: Report) -> None:
 
 
 def run_refresh(report: Report, seconds: float) -> None:
-    """One timed refresh, recording whether BUSY ever went high."""
+    """One refresh with a generous wait, then watch BUSY for a while."""
     import time
 
     from gpiod.line import Value
