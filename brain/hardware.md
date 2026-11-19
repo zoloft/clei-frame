@@ -25,7 +25,7 @@ Reached with `ssh dietpi@192.168.1.71` (key login, passwordless `sudo`).
 | I2C bus 1 | `0x08` (Witty Pi 4 Mini MCU) and `0x50` (Inky EEPROM) both answer | measured |
 | SPI | `/dev/spidev0.0` present | measured |
 | UART | `enable_uart=0`; no `/dev/serial*`, `/dev/ttyS0` or `/dev/ttyAMA0` | measured |
-| Bluetooth | BlueZ 5.82, `hci0` up, **address `AA:AA:AA:AA:AA:AA`** (placeholder) | measured |
+| Bluetooth | BlueZ 5.82, `hci0` up, real address `B8:27:EB:13:AC:30` after the fix below | measured |
 | `dietpi` user groups | only `dietpi` (not in `spi`, `i2c`, `gpio`) | measured |
 
 `/boot/firmware/config.txt` (non-comment lines):
@@ -175,13 +175,113 @@ This is the first thing M1 tests.
 return about 19 s before the refresh finishes. Use 2.6.0 or newer. A full
 refresh takes roughly 19–30 s by third-party measurement; unmeasured here.
 
-### 4. Bluetooth address placeholder
+### 4. Bluetooth controller needs a firmware patch
 
-`hci0` reports `AA:AA:AA:AA:AA:AA`. Every frame would share that address.
-Cause not yet investigated.
+`hci0` came up with the placeholder address `AA:AA:AA:AA:AA:AA` because the
+kernel could not find a firmware patch file:
+
+```
+Bluetooth: hci0: BCM: firmware Patch file not found, tried:
+Bluetooth: hci0: BCM: 'brcm/BCM43430A1.raspberrypi,model-zero-w.hcd'
+Bluetooth: hci0: BCM: 'brcm/BCM43430A1.hcd'
+```
+
+`bluez-firmware` (non-free firmware, present in the `main` index of
+`archive.raspberrypi.com`) supplies `/lib/firmware/brcm/BCM43430A1.hcd`.
+After installing it and rebinding the serial device the address became
+`B8:27:EB:13:AC:30`.
+
+Consequences: the image must ship `bluez-firmware`, and the daemon must treat
+a placeholder address as a configuration error rather than advertise with it.
+See decisions T15 and T16.
+
+### 5. UART and GPIO14
+
+The Bluetooth controller is attached to `serial0`, which on this board is the
+PL011 UART (`ttyAMA0`) on GPIO14/15. `enable_uart=0` and there is no
+`/dev/ttyS0`. The Witty Pi watches GPIO14 as its TXD signal, so the Bluetooth
+UART owns the pin the power board is listening to. This is what M1-08 and
+M1-09 must settle.
+
+## Bring-up findings, 2026-11-19
+
+The board was audited remotely. Nothing was refreshed on the panel yet: that
+needs the user in front of the frame (M1-04 onwards).
+
+### Legacy package removed (M1-01)
+
+`clei-frame` 0.2.0 purged, its leftovers in `/opt/clei-frame`,
+`/var/lib/clei-frame` and `/etc/default/clei-frame` deleted, port 8000 free,
+no unit enabled.
+
+**Never run `apt autoremove` on this board.** With the prototype gone it
+offers to remove `bluez`, `build-essential`, `python3-bleak` and more: the
+base image marks them as automatically installed, and they were only kept
+because the prototype depended on them. `bluez`, `wpasupplicant`, `ifupdown`
+and `network-manager` are now marked manual.
+
+### Lab environment (M1-03)
+
+`~/lab-venv` with `--system-site-packages`, plus `inky` 2.6.0 and
+`gpiodevice` 0.1.0 installed with `--no-deps` (numpy, Pillow, smbus2, spidev
+and libgpiod come from apt). The EEPROM answers over I2C:
+
+```
+Display: 1600x1200
+Color: spectra6
+PCB Variant: 10.0
+Display Variant: 21
+Time: b'2025-06-11 11:27:47.1'
+```
+
+### Witty Pi 4 Mini (M1-07)
+
+| Field | Value |
+| --- | --- |
+| Firmware | ID `0x36`, revision 1 |
+| Last action reason | button |
+| Input / output voltage | 4.98 V / 4.89 V |
+| Output current | 1.67 A (during boot, panel refreshing) |
+| Temperature | 31.0 °C |
+| Low-voltage threshold | disabled (`0xFF`) |
+| Power cut delay | 5.0 s |
+| Default on when power connected | no (`0`) |
+| Startup alarm | unset, alarm 1 flag set |
+| RTC | invalid: 2000-01-01 02:41:16 |
+
+So the RTC has never been set and must be initialised before it is useful,
+and the board is currently on USB power, not a battery.
+
+### Boot time (M1-15)
+
+42.1 s total (4.0 s kernel, 38.1 s userspace). Slowest units:
+
+```
+13.8s NetworkManager.service
+11.8s dev-mmcblk0p2.device
+10.1s ifupdown-pre.service
+ 4.8s ifup@wlan0.service
+ 3.7s systemd-udev-trigger.service
+ 3.6s networking.service
+```
+
+The critical chain runs `dietpi-preboot` → `NetworkManager` (13.8 s) →
+`NetworkManager-wait-online` → `network-online.target` → `dietpi-postboot`.
+NetworkManager manages nothing here: `wlan0` is unmanaged and ifupdown owns
+the interface. Removing it from the boot path is the single largest saving
+available; that is proposed in O13.
+
+Enabled units that exist only to support a desktop or a slow network:
+`NetworkManager.service`, `NetworkManager-dispatcher.service`,
+`NetworkManager-wait-online.service`, `getty@.service` on tty1,
+`console-setup.service`, `keyboard-setup.service`, `fstrim.timer`,
+`fake-hwclock-save.timer`.
 
 ## Experiment log
 
-Record M1 results here: date, setup, command, observation, conclusion.
+Panel experiments (M1-04 onwards) are appended here as they are run, with the
+exact command, the time reported by `panel_test.py`, and what the user saw.
 
-_No experiments run yet._
+| Date | Setup | Command | Observed |
+| --- | --- | --- | --- |
+| 2026-11-19 | stock stack, panel not yet refreshed | `panel_test.py --no-show` | not run yet |
