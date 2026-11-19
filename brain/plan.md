@@ -3,8 +3,8 @@
 | | |
 | --- | --- |
 | Last updated | 2026-11-19 |
-| Current position | M1 in progress. Remote work done: legacy package purged, lab environment, Witty Pi dump, boot baseline, Bluetooth fixed. The panel itself has not been refreshed yet. |
-| Next task | M1-04, at the frame with the user |
+| Current position | M1 complete and gate G1 met: the frame wakes on the switch, refreshes the panel, halts and has its power cut, ten times in a row. |
+| Next task | M2-01 (Debian packaging skeleton) |
 | Blocked on | Nothing |
 
 Keep this table current: it is the first thing read when work resumes.
@@ -269,8 +269,9 @@ top to bottom and filled in as it runs.
   `clei-frame 0.2.0`; remove `/opt/clei-frame` and the old
   `/var/lib/clei-frame`. Done 2026-11-19; `apt autoremove` was previewed and
   deliberately not run, see findings in `hardware.md`.
-- [ ] **M1-02 (hands)** Describe the physical stack in `hardware.md`: board
-  order, header type, where power enters, battery or power bank.
+- [x] **M1-02 (hands)** Physical stack recorded in `hardware.md`: Inky on top of
+  the Witty Pi on top of the Pi, soldered header, power into the Witty Pi's
+  USB-C, no battery yet.
 - [x] **M1-03** Lab environment on the Pi: `~/lab-venv` with `inky` 2.6.0.
   `tools/lab/panel_test.py` draws colour bars and logs every BUSY transition
   with a timestamp; options for BUSY pin, SPI clock and refresh speed. The
@@ -304,20 +305,23 @@ top to bottom and filled in as it runs.
 - [x] **M1-12 (hands)** All four Inky buttons register (C is GPIO25 on this
   panel), the LED blinks on GPIO13, and one press of A produced two events
   255 ms apart, so the handler debounces (T19).
-- [ ] **M1-13 (hands)** Write the system time to the RTC, leave the Pi off for
-  ten minutes, wake it, compare.
+- [x] **M1-13 (hands)** RTC written and checked across a power cycle: it kept
+  time. The system clock does **not** read it at boot, it restores
+  fake-hwclock's last shutdown time and is minutes slow until NTP, which is
+  why M3-02 sets the clock from the RTC first.
 - [x] **M1-14** Bluetooth address. Cause: the BCM43430A1 firmware patch was
   missing. `bluez-firmware` installed; address is now `B8:27:EB:13:AC:30`.
   Recorded as decision T15.
 - [x] **M1-15** Boot-time baseline recorded in `hardware.md`: 42.1 s total,
   13.8 s of it `NetworkManager`, which manages nothing here. Trimming is O13.
-- [ ] **M1-16** Write the outcome: pins, SPI clock, UART method, any hardware
-  change, in `hardware.md` and as new entries in `decisions.md`.
+- [x] **M1-16** Outcome written up: `hardware.md` sections 2, 5 and 6, decisions
+  T17, T18 and T19, and the runbook results in `validation/m1-hardware.md`.
+  No hardware change was needed.
 
-**Gate G1.** Ten consecutive cycles of: switch press, boot, script refreshes
-the panel, script powers off, Witty Pi cuts power. If software alone cannot
-achieve this, stop and take O3 (hardware change) to the user. Nothing in M2 or
-later is worth building on a stack that fails this.
+**Gate G1: met 2026-11-19.** Ten clean cycles (boot ~45 s, panel refresh,
+halt, power cut in 9-10 s) with one press each; one attempt was aborted because
+a light tap was not registered, and a firm half-second press was needed.
+Nothing in M2 or later has to be built on an unproven stack any more.
 
 #### M2. Display pipeline and photo library
 

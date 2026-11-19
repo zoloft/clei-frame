@@ -123,17 +123,21 @@ battery or a power bank, and how the panel is mounted.
 
 ## Results
 
+Session run on 2026-11-19. The detailed evidence is in
+[`../hardware.md`](../hardware.md); this is the summary.
+
 | Step | Task | Result | Notes |
 | --- | --- | --- | --- |
-| 1 | M1-04 | | |
-| 2 | M1-05 | | |
-| 3 | M1-06 | | |
-| 4 | M1-09 | | |
-| 5 | M1-08 | | |
-| 6 | M1-10, M1-11 | | |
-| 7 | M1-12 | | |
-| 8 | M1-13 | | |
+| 1 | M1-04 | Panel did not change | `show()` returned after 8.4 s instead of ~19 s |
+| 2 | M1-05 | Fixed in software | Waiting for a stable BUSY high; no clock change, no hardware change |
+| 3 | M1-06 | normal 22.0 s, medium 15.9 s, fast 11.0 s | User chose fast (D17) |
+| 4 | M1-09 | Power cut works | Cut a few seconds after halt |
+| 5 | M1-08 | TXD held by a kernel LED | Frame no longer cut short after power-on |
+| 6 | M1-10, M1-11 | Wake in ~45 s; switch pulses GPIO4 for 260 ms | Reason register reads "button" |
+| 7 | M1-12 | All four buttons and the LED work | C is GPIO25; A double-registered once |
+| 8 | M1-13 | RTC keeps time across power-off | System clock does **not** read it at boot |
 | 9 | M1-02 | | |
 
-**Gate G1 is met when** ten consecutive cycles of "switch press, boot, refresh
-the panel, halt, power cut" succeed without a manual intervention.
+**Gate G1** is met when ten consecutive cycles of "switch press, boot, refresh
+the panel, halt, power cut" succeed without manual intervention beyond the
+press. The soak is `tools/lab/soak_cycles.sh`.

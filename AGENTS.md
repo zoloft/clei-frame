@@ -17,13 +17,28 @@ image builder, and later a Kotlin Multiplatform companion app.
 
 ## Current state
 
-Milestone M0 (repository foundation) is complete. Milestone M1 (hardware
-bring-up) is under way: everything that can be done remotely is done, and the
-panel itself has not been refreshed yet because that needs the user looking at
-it.
+Milestone M1 (hardware bring-up) is complete and gate G1 is met: on 2026-11-19
+the frame woke on the switch, drew the panel, halted and had its power cut ten
+times in a row. Milestone M2 (display pipeline and photo library) is next; it
+is pure software and needs the frame only for the final visual checklist.
 
 The remote is `git@github.com:zoloft/clei-frame.git` (private). Work happens
 on `main`.
+
+### The frame, as it stands
+
+- Stack: Inky Impression 13.3" on a Witty Pi 4 Mini on a Pi Zero W, soldered
+  header, powered through the Witty Pi's USB-C, no battery yet.
+- Boot config beyond DietPi's defaults:
+  `dtoverlay=gpio-led,gpio=14,label=witty-txd,trigger=default-on` (holds TXD
+  high so the power board does not cut power at boot, decision T18), plus
+  `dtoverlay=spi0-0cs`, `dtparam=spi=on`, `dtparam=i2c_arm=on`. A backup of
+  the original file is at `/boot/firmware/config.txt.clei-lab-backup`.
+- A lab unit, `lab-sysup.service`, sends the Witty Pi its SYS_UP pulse early in
+  boot. It is temporary and is replaced by the daemon in M3-02.
+- `bluez-firmware` is installed; without it the Bluetooth address is the
+  placeholder `AA:AA:AA:AA:AA:AA`.
+- `~/lab-venv` plus `~/lab/` hold the experiment scripts.
 
 ## Routine commands
 

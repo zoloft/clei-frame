@@ -90,6 +90,11 @@ has been changed.
 
 ## Target hardware
 
+Current bench stack, top to bottom: **Inky Impression 13.3" → Witty Pi 4 Mini →
+Raspberry Pi Zero W**, on a soldered 40-pin header. Power enters the Witty Pi's
+USB-C connector; there is no battery or power bank in the setup yet, so every
+measurement so far is on a 5 V supply.
+
 | Part | Notes |
 | --- | --- |
 | Raspberry Pi Zero W (dev board) | ARMv6, Bluetooth 4.1 (no data length extension, so BLE transfers are slow) |
@@ -399,3 +404,6 @@ Panel and power experiments, newest last. The commands are in
 | 2026-11-19 | LED | `led_blink.py` | 12 blinks visible, GPIO13 |
 | 2026-11-19 | switch while running | tap | 260 ms pulse on GPIO4, Pi stays up, reason = button |
 | 2026-11-19 | RTC write | `witty_rtc.py --set` | wrote 2026-11-19 12:51:56, read back identical |
+| 2026-11-19 | RTC across power-off | off 12:52:25, woken 12:57 | RTC reads 12:57:16, so it kept time; **system** clock came up 4.5 min slow |
+| 2026-11-19 | ten wake cycles | `soak_cycles.sh`, one press each | 10/10 clean: boot ~45 s, panel refresh, halt, power cut in 9-10 s |
+| 2026-11-19 | one light press | tap | not registered; a firm half-second press was needed |

@@ -34,6 +34,7 @@ finished.
 | `buttons_watch.py` | M1-12 | Prints button presses with timestamps | No, read-only |
 | `led_blink.py` | M1-12 | Blinks the panel's LED | Lights the LED |
 | `boot_profile.sh` | M1-15, M3-09 | Start-up time, slowest units, critical chain | No, read-only |
+| `soak_cycles.sh` | gate G1 | Runs N wake/refresh/halt cycles and stops on the first failure | Halts the frame each cycle |
 
 The ordered session that uses them is
 [`brain/validation/m1-hardware.md`](../../brain/validation/m1-hardware.md).
