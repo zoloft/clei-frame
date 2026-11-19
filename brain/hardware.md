@@ -239,18 +239,59 @@ Consequences: the image must ship `bluez-firmware`, and the daemon must treat
 a placeholder address as a configuration error rather than advertise with it.
 See decisions T15 and T16.
 
-### 5. UART and GPIO14
+### 5. UART, GPIO14 and the TXD signal
 
-The Bluetooth controller is attached to `serial0`, which on this board is the
-PL011 UART (`ttyAMA0`) on GPIO14/15. `enable_uart=0` and there is no
-`/dev/ttyS0`. The Witty Pi watches GPIO14 as its TXD signal, so the Bluetooth
-UART owns the pin the power board is listening to, and the pin does not hold
-high from boot. This is the leading explanation for the cut-short boot in
-section 3, and M1-08 settles it.
+On the Pi Zero W the Bluetooth chip is wired to the **PL011** internally, and
+GPIO14/15 belong to the **mini-UART**. With `enable_uart=0` nothing drives
+GPIO14 at all: the kernel reports `pin 14 (gpio14): (MUX UNCLAIMED)` and
+userspace can claim it. That is why TXD floats low and the power board
+concluded the Pi was off.
 
-The old `inky` 2.4.0 read BUSY with the wrong polarity on this panel and
-returned about 19 s early; 2.6.0 fixed that, but its wait still returns early
-here (section 2), which is why the backend implements its own (T17).
+What does **not** work:
+
+- `enable_uart=1` on its own: no `/dev/ttyAMA0` and no `/dev/ttyS0` appear,
+  so nothing drives the pin.
+- `gpio=14=op,dh` in `config.txt`: the firmware applies it, but the kernel
+  resets the pad while bringing up pinctrl, and the pin ends up low again.
+- `dtoverlay=gpio-led,...,default-state=on`: `default-state` is not a
+  parameter of that overlay, so the overlay silently fails to load.
+
+What works:
+
+```
+dtoverlay=gpio-led,gpio=14,label=witty-txd,trigger=default-on
+```
+
+The kernel then claims the pin (`function gpio_out group gpio14`) and drives
+it high about a second into boot, and it stays controllable through
+`/sys/class/leds/witty-txd/brightness`. Bluetooth is unaffected: it keeps the
+PL011, so no mini-UART trade-off is needed.
+
+Together with a SYS_UP pulse sent early in boot
+(`tools/lab/lab-sysup.service`), a frame that previously died 5 s after
+power-on stayed up for minutes.
+
+**Gpiod teardown trap:** a Python process that requests GPIO lines can hang
+after its work is done when run under systemd; the SYS_UP oneshot unit was
+killed at its timeout *after* the pulse had been sent. Exit with `os._exit`
+once the hardware work is finished.
+
+Still open: whether the kernel drops GPIO14 at halt. If it does not, the
+backend must drop TXD itself at the end of its shutdown sequence (M3-04), and
+the Witty Pi's power-cut delay should be raised from the 5 s it has now so the
+system finishes powering off first.
+
+**Measured afterwards:** it does. A halt with TXD held high by the kernel LED
+still ended in a power cut, so the backend does not have to drop TXD itself.
+If that ever proves unreliable, the fallback is to drop it in the shutdown
+sequence and raise the power-cut delay.
+
+### 6. The switch while running is the software's job
+
+A short press while the Pi is running produces a clean 260 ms falling-then-
+rising pulse on GPIO4. Nothing else happens: no shutdown, no power cut, because
+no software is watching. The daemon must treat that falling edge as "power off
+now" (M3-05), debounced, and the firmware only force-cuts on a long hold.
 
 ## Bring-up findings, 2026-11-19
 
@@ -351,3 +392,10 @@ Panel and power experiments, newest last. The commands are in
 | 2026-11-19 | speed fast | `--speed fast --debounce 500` | correct, 11.0 s total |
 | 2026-11-19 | speed medium | `--speed medium --debounce 500` | correct, 15.9 s total |
 | 2026-11-19 | SYS_UP then halt | `sysup_and_halt.py` | SSH gone after 9 s, ping gone, Witty Pi sleep LED pulsing: **power cut** |
+| 2026-11-19 | TXD held by kernel LED | `dtoverlay=gpio-led,gpio=14,...,trigger=default-on` | boot survives; frame up for minutes on Witty Pi power |
+| 2026-11-19 | halt with TXD held high | `sysup_and_halt.py` | power cut again: the kernel drops GPIO14 at halt |
+| 2026-11-19 | wake by switch | press | SSH answers ~45 s after boot, `action_reason` = button |
+| 2026-11-19 | four Inky buttons | `buttons_watch.py` | A, B, C (GPIO25) and D all register; A fired twice 255 ms apart |
+| 2026-11-19 | LED | `led_blink.py` | 12 blinks visible, GPIO13 |
+| 2026-11-19 | switch while running | tap | 260 ms pulse on GPIO4, Pi stays up, reason = button |
+| 2026-11-19 | RTC write | `witty_rtc.py --set` | wrote 2026-11-19 12:51:56, read back identical |

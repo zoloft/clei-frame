@@ -21,6 +21,7 @@ signal is not fought over for longer than the pulse itself.
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 import time
@@ -74,13 +75,28 @@ def main() -> int:
 
     if args.no_halt:
         print("not shutting down (--no-halt)")
+        exit_now(0)
         return 0
 
     print(f"shutting down in {args.halt_after:.0f}s; watch whether the board cuts power")
     time.sleep(args.halt_after)
     # A plain shutdown, not a poweroff --halt: the Witty Pi needs the system to
     # halt so that TXD falls, and then cuts power itself.
-    return subprocess.call(["/usr/sbin/shutdown", "-h", "now"])
+    code = subprocess.call(["/usr/sbin/shutdown", "-h", "now"])
+    exit_now(code)
+
+
+def exit_now(code: int) -> None:
+    """Leave immediately.
+
+    Releasing gpiod lines and tearing the interpreter down can hang under
+    systemd on this board: the oneshot unit that sends SYS_UP was killed at
+    its timeout, after the pulse had already been sent. Everything that
+    matters is done by then, so skip the teardown.
+    """
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)
 
 
 if __name__ == "__main__":

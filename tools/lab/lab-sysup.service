@@ -20,7 +20,9 @@ Conflicts=shutdown.target
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/home/dietpi/lab-venv/bin/python /home/dietpi/lab/sysup_and_halt.py --no-halt
-TimeoutStartSec=10
+# The pulse itself takes under a second; the allowance is for slow SD reads
+# early in boot, not for the work.
+TimeoutStartSec=30
 
 [Install]
 WantedBy=sysinit.target

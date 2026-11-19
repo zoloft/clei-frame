@@ -288,21 +288,22 @@ top to bottom and filled in as it runs.
   revision, voltages, current, temperature, RTC time, last action reason,
   alarms, power cut delay. Results in `hardware.md`: firmware `0x36` rev 1,
   RTC never set, power cut delay 5.0 s.
-- [ ] **M1-08 (confirm)** Find a way to give the Witty Pi its TXD signal
-  (high while running, low after halt) without `miniuart-bt`. Bluetooth owns
-  `serial0`/GPIO14 today, so the pin the power board watches belongs to the
-  Bluetooth UART. Candidates: `enable_uart=1`; GPIO14 driven as a plain
-  output; letting the pads fall low at halt.
-- [ ] **M1-09 (hands)** Send SYS_UP, power off, and confirm the Witty Pi cuts
-  power; measure the delay. Repeat with the panel attached to see whether the
-  shared GPIO17 disturbs either board. Check what happens without SYS_UP.
-- [ ] **M1-10 (hands)** Press the switch with the Pi off: measure time to SSH;
-  confirm the reason register reads "button".
-- [ ] **M1-11 (hands)** Press the switch with the Pi running: observe GPIO4;
-  find out whether the firmware cuts power on its own if software ignores it.
-- [ ] **M1-12 (hands)** Read the four Inky buttons and drive the LED with the
-  Witty Pi attached. Part 1 is done: the lines are free, idle high, and
-  `buttons_watch.py` runs. Pressing and the LED need the user.
+- [x] **M1-08** Give the Witty Pi its TXD signal. Resolved without
+  `miniuart-bt`: `dtoverlay=gpio-led,gpio=14,label=witty-txd,trigger=default-on`
+  makes the kernel hold GPIO14 high from boot, and Bluetooth keeps the PL011
+  (T18). A `gpio=14=op,dh` firmware directive does not survive kernel pinctrl
+  setup; details in `hardware.md`.
+- [x] **M1-09 (hands)** Send SYS_UP, power off, confirm the power cut. Works:
+  power is cut a few seconds after halt, and the kernel drops TXD itself, so
+  the backend does not have to. Before the TXD fix the next boot was cut short
+  after ~5 s; after it, the frame stays up.
+- [x] **M1-10 (hands)** Switch with the Pi off: SSH answers about 45 s after
+  power-on, and the reason register reads "button".
+- [x] **M1-11 (hands)** Switch while running: a clean 260 ms pulse on GPIO4
+  and nothing else. The daemon must act on that edge (M3-05).
+- [x] **M1-12 (hands)** All four Inky buttons register (C is GPIO25 on this
+  panel), the LED blinks on GPIO13, and one press of A produced two events
+  255 ms apart, so the handler debounces (T19).
 - [ ] **M1-13 (hands)** Write the system time to the RTC, leave the Pi off for
   ten minutes, wake it, compare.
 - [x] **M1-14** Bluetooth address. Cause: the BCM43430A1 firmware patch was

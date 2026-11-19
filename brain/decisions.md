@@ -154,6 +154,23 @@ fails with `EPERM`.
 Measured effect: 8.4 s (wrong) versus 19.5 s at normal speed, 8.3 s at fast,
 with the image correct every time. See `hardware.md`.
 
+### T18. TXD is held by a kernel LED, not by a UART swap
+
+`dtoverlay=gpio-led,gpio=14,label=witty-txd,trigger=default-on` makes the
+kernel claim GPIO14 and drive it high from boot, which is what stops the power
+board from cutting power a few seconds after power-on. The alternative in
+UUGear's installer, `dtoverlay=miniuart-bt`, moves Bluetooth onto the
+mini-UART; it is not needed, and Bluetooth stays on the PL011 where it belongs.
+
+The kernel drops the line at halt, so the backend does not have to, and the
+power-cut delay stays at its current 5 s.
+
+### T19. Button presses are debounced
+
+A single press of button A registered twice, 255 ms apart. The button handler
+ignores repeats within 300 ms. The same applies to the Witty Pi switch line on
+GPIO4, whose pulse is 260 ms wide.
+
 ## Open questions
 
 Open and resolved questions are tracked in
