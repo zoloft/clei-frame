@@ -8,25 +8,16 @@ record the answer as a decision in [`decisions.md`](decisions.md).
 
 ## Open
 
-### O3. Is a hardware change acceptable if the panel will not work otherwise?
+### O4. Does the ready dialogue stay as specified now that its cost is known?
 
-- **Why it matters:** the Inky BUSY line and the Witty Pi SYS_UP line share
-  GPIO17, and others report the panel not refreshing in this stack. If
-  software settings cannot fix it, the known remedy is cutting one header pin
-  and running a jumper wire so BUSY reaches a free GPIO.
-- **Recommendation:** decide only after the M1 experiments show whether it is
-  needed.
-- **Needed by:** gate G1.
-
-### O4. Does the ready dialogue stay as specified once its cost is measured?
-
-- **Why it matters:** the panel has no partial refresh. Showing the dialogue
-  and removing it five seconds later is two full refreshes, reported at
-  20–30 s each, on every wake.
-- **Options:** keep as specified (D3); show the dialogue with the fastest
-  refresh mode if its quality is acceptable; signal "ready" with the Inky LED
-  and skip the dialogue; leave the dialogue up until the first button press.
-- **Recommendation:** none until M1-06 and M2-15 give real numbers.
+- **Measured:** at the chosen fast speed a full refresh takes about 11 s, so
+  showing the dialogue and then restoring the photo is roughly 22 s of panel
+  time on top of the ~45 s boot.
+- **Options:** keep as specified (D3); show the dialogue with the LED alone;
+  leave the dialogue up until the first button press; accept it, since the
+  frame is not in a hurry.
+- **Recommendation:** decide once the backend can draw the dialogue (M2-14),
+  so the cost can be felt rather than read.
 - **Needed by:** M2-16.
 
 ### O5. Do release images ship with SSH disabled?
@@ -108,3 +99,4 @@ record the answer as a decision in [`decisions.md`](decisions.md).
 | O1 | GitHub owner, repository name, visibility | `zoloft/clei-frame`, private for now | 2026-11-19 | D12 |
 | O2 | Licence | MIT | 2026-11-19 | D13 |
 | O7 | Access to a Mac, an iPhone and an Apple developer account | Mac and iPhone available; no developer account yet, deferred (see O8) | 2026-11-19 | D16 |
+| O3 | Is a hardware change acceptable if the panel will not work otherwise? | Not needed: waiting for a stable BUSY high fixed it in software | 2026-11-19 | T17 |
