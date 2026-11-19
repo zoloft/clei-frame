@@ -29,7 +29,14 @@ finished.
 | --- | --- | --- | --- |
 | `panel_test.py` | M1-03 to M1-06 | Renders a pattern, refreshes the panel, logs the BUSY line with timestamps | Leaves an image on the panel |
 | `witty_dump.py` | M1-07 | Prints every readable Witty Pi register, decoded | No, read-only |
+| `witty_rtc.py` | M1-13 | Shows the RTC, or writes the system time into it | Sets the clock |
+| `sysup_and_halt.py` | M1-08, M1-09 | Sends the SYS_UP pulse, then halts, to test the power cut | Shuts the Pi down |
+| `buttons_watch.py` | M1-12 | Prints button presses with timestamps | No, read-only |
+| `led_blink.py` | M1-12 | Blinks the panel's LED | Lights the LED |
 | `boot_profile.sh` | M1-15, M3-09 | Start-up time, slowest units, critical chain | No, read-only |
+
+The ordered session that uses them is
+[`brain/validation/m1-hardware.md`](../../brain/validation/m1-hardware.md).
 
 ## Using `panel_test.py`
 
