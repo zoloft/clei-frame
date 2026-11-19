@@ -29,6 +29,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from gpiod.line import Value
 from inky.inky_el133uf1 import Inky
 from PIL import Image, ImageDraw, ImageFont
 
@@ -64,20 +65,21 @@ class BusyTrace:
     samples: int = 0
     transitions: list[tuple[float, str]] = field(default_factory=list)
 
-    def start(self, line) -> threading.Thread:
-        thread = threading.Thread(target=self._run, args=(line,), daemon=True)
+    def start(self, request, offset: int) -> threading.Thread:
+        thread = threading.Thread(target=self._run, args=(request, offset), daemon=True)
         thread.start()
         return thread
 
-    def _run(self, line) -> None:
+    def _run(self, request, offset: int) -> None:
         t0 = time.monotonic()
         last = None
         while True:
-            value = "inactive" if int(line.get_value()) == 0 else "active"
+            value = request.get_value(offset)
+            state = "active" if value == Value.ACTIVE else "inactive"
             self.samples += 1
-            if value != last:
-                self.transitions.append((time.monotonic() - t0, value))
-                last = value
+            if state != last:
+                self.transitions.append((time.monotonic() - t0, state))
+                last = state
             time.sleep(self.interval)
 
 
@@ -163,6 +165,35 @@ def main() -> int:
     parser.add_argument("--saturation", type=float, default=0.5)
     parser.add_argument("--busy-pin", type=int, default=DEFAULT_BUSY_PIN)
     parser.add_argument(
+        "--timed",
+        type=float,
+        default=0.0,
+        metavar="SECONDS",
+        help="ignore the BUSY line and wait this long after DRF instead "
+        "(0 = trust BUSY, the driver default)",
+    )
+    parser.add_argument(
+        "--monitor",
+        type=float,
+        default=0.0,
+        metavar="SECONDS",
+        help="after DRF, poll BUSY in the main thread for this long, printing "
+        "every transition, then continue",
+    )
+    parser.add_argument(
+        "--debounce",
+        type=int,
+        default=0,
+        metavar="MS",
+        help="wait for BUSY to be continuously high for this long before "
+        "sending POF (0 = use the driver's own logic)",
+    )
+    parser.add_argument(
+        "--no-trace",
+        action="store_true",
+        help="do not poll the BUSY line from a second thread (it can race the driver's SPI writes)",
+    )
+    parser.add_argument(
         "--spi-hz", type=int, default=0, help="override the SPI clock (driver default: 10000000)"
     )
     parser.add_argument("--repeat", type=int, default=1)
@@ -200,6 +231,54 @@ def main() -> int:
 
     print(f"busy pin={args.busy_pin} speed={args.speed} spi_hz={args.spi_hz or 'driver default'}")
     display = Inky(busy_pin=args.busy_pin, speed=SPEEDS[args.speed])
+    if args.timed:
+        # The panel drives BUSY low instead of high on this stack, so the
+        # driver returns before the refresh has begun. Substitute fixed
+        # waits; the BUSY trace below still records what the line does.
+        print(f"ignoring BUSY, waiting {args.timed:.0f}s for the refresh instead")
+        display._busy_wait = lambda timeout=None: time.sleep(1.0)
+        display._refresh_wait = lambda timeout=None: time.sleep(args.timed)
+    elif args.monitor:
+        # Poll in the main thread: a second thread reading the same request
+        # races the driver's SPI writes.
+        monitor_seconds = args.monitor
+
+        def monitor_refresh(timeout=None):
+            start = time.monotonic()
+            last = None
+            while (elapsed := time.monotonic() - start) < monitor_seconds:
+                high = display._gpio.get_value(display.busy_pin) == Value.ACTIVE
+                state = "high" if high else "low"
+                if state != last:
+                    print(f"    BUSY {state:<4} at {elapsed * 1000:7.1f} ms")
+                    last = state
+                time.sleep(0.02)
+            print(f"    stopped watching after {monitor_seconds:.0f}s")
+
+        display._refresh_wait = monitor_refresh
+    elif args.debounce:
+        # The panel's BUSY line is high when it is ready and pulses low while
+        # it works, but the driver can catch a brief high between internal
+        # phases and return too early. Require the line to stay high.
+        stable_seconds = args.debounce / 1000
+
+        def debounced_refresh(timeout=90.0):
+            start = time.monotonic()
+            high_since = None
+            while time.monotonic() - start < timeout:
+                high = display._gpio.get_value(display.busy_pin) == Value.ACTIVE
+                now = time.monotonic()
+                if not high:
+                    high_since = None
+                elif high_since is None:
+                    high_since = now
+                elif now - high_since >= stable_seconds:
+                    print(f"    BUSY stayed high after {(now - start):.1f}s")
+                    return
+                time.sleep(0.02)
+            print(f"    gave up waiting after {timeout:.0f}s")
+
+        display._refresh_wait = debounced_refresh
     display.set_image(image, saturation=args.saturation)
     rendered_png = args.out / f"{stem.strip('-')}-rendered.png"
     Image.fromarray(display.buf.astype("uint8")).save(rendered_png)
@@ -213,13 +292,13 @@ def main() -> int:
         display.setup()
         if args.spi_hz:
             display._spi_bus.max_speed_hz = args.spi_hz
-        line = display._gpio.get_line(display.busy_pin)
         trace = BusyTrace()
-        thread = trace.start(line)
+        thread = None if args.no_trace else trace.start(display._gpio, display.busy_pin)
         t0 = time.monotonic()
         display.show()
         elapsed = time.monotonic() - t0
-        thread.join(timeout=0)
+        if thread is not None:
+            thread.join(timeout=0)
         busy_ms = [round(at * 1000, 1) for at, value in trace.transitions if value == "inactive"]
         results.append(
             {
