@@ -447,6 +447,37 @@ muxed, every other panel pin floating, GPIO17 "driven low", BUSY never high
 during a refresh. When the frame is healthy it prints "panel looks healthy"
 with BUSY high for most samples after a refresh.
 
+### The 25 s power cut delay does not help (tested 2026-11-20)
+
+The Witty's power cut delay (register 21) was raised from 5.0 s to the maximum
+25.0 s, with read-back verification (`tools/lab/witty_set.py`). It changes
+nothing about the panel: with the Pi powered through the Witty, GPIO17 was
+already held low at boot, before any pulse was sent, and both refreshes failed.
+The delay governs how long the board waits after TXD falls before cutting
+power; it has no bearing on the shared BUSY line.
+
+It does still remove one risk, so the setting stays: the `witty-txd` LED only
+drives TXD high a second or two into boot, and 25 s leaves room for that even
+if the board is watching from power-on.
+
+### A power cut during a refresh latches the panel
+
+Measured twice today: when power disappears while the panel is refreshing, its
+controller stops answering. The signature is specific and now documented in
+`tools/lab/panel_health.py`:
+
+- the EEPROM still answers on I2C (`0x50`), so the board has power and the bus works
+- GPIO17 reads **driven low** with both a pull-up and a pull-down
+- a refresh returns normally but BUSY never goes high
+
+**Recovery: leave the whole stack unpowered for about two minutes.** Thirty
+seconds and one-minute blips were not enough; two minutes worked, twice. The
+panel then reads "floating" on GPIO17 and refreshes normally.
+
+That is a strong argument for the power architecture being decided before the
+enclosure goes on: an unreliable power cut is not just an inconvenience, it
+leaves the frame showing an old picture until someone unplugs it.
+
 ### What the fault looked like, and what it was not
 
 The episode that cost an hour had the panel ignoring every refresh while its
