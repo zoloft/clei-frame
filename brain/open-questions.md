@@ -25,6 +25,13 @@ record the answer as a decision in [`decisions.md`](decisions.md).
   unproven); or a small board between the two.
 - **Recommendation:** the reroute. It is the only option that keeps both the
   battery story and the panel, and it is reversible in software.
+- **Status 2026-11-22:** the software half is done — `display.busy_pin`
+  (default 17), `power.send_sysup`, `power.low_voltage`, a verified Witty
+  register driver and `clei-framectl power status`. The remaining work is the
+  one solder joint described in `validation/reroute-busy.md`.
+- **Tested and rejected:** raising the power cut delay to 25 s. It changes
+  nothing about the shared BUSY line (measured 2026-11-20), though the setting
+  is kept because it does protect the boot.
 - **Needed by:** M3-04, because a shutdown sequence that nothing acts on is
   pointless.
 

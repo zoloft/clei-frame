@@ -4,7 +4,7 @@
 | --- | --- |
 | Last updated | 2026-11-19 |
 | Current position | M2 mostly built: package, pipeline, library, control socket and CLI work on the frame. Blocked on O14 for battery operation. |
-| Next task | M2-12 (buttons in the daemon); O14 decides whether the frame can cut power |
+| Next task | The BUSY reroute (O14, `validation/reroute-busy.md`); software side is ready |
 | Blocked on | Nothing |
 
 Keep this table current: it is the first thing read when work resumes.
@@ -389,8 +389,10 @@ timing measurement (M2-15), the O4 decision (M2-16) and the full checklist
 
 #### M3. Power lifecycle
 
-- [ ] **M3-01** Witty Pi driver: register map, BCD conversion, verified writes
-  with retry, detection by firmware ID, and a simulator. Unit tests.
+- [x] **M3-01** Witty Pi driver: register map, verified writes with read-back,
+  detection, cut delay and low-voltage threshold, plus the SYS_UP pulse.
+  Unit tests against a fake bus. The RTC half moves to M3-02 and the alarm
+  handling to the milestone that needs it.
 - [ ] **M3-02** Start-up, hardware stage: detect the board, set the system
   clock from the RTC when the RTC is valid, read the wake reason, send SYS_UP
   as established in G1, clear alarms and alarm flags (D2).
@@ -398,9 +400,11 @@ timing measurement (M2-15), the O4 decision (M2-16) and the full checklist
   services, ready, awake, shutting down. Idle timer (default per O10),
   activity sources, keep-awake leases. Unit tests for every transition.
 - [ ] **M3-04** Shutdown sequence: refuse new jobs, let a running refresh
-  finish (cutting power mid-refresh can leave the panel in a fault state),
-  write network time to the RTC, close the database, save the session log,
-  power off.
+  finish (a cut mid-refresh latches the panel: measured, it needs ~2 minutes
+  unpowered to recover), write network time to the RTC, close the database,
+  save the session log, power off. **Blocked on O14**: with BUSY on GPIO17 the
+  SYS_UP pulse that the power cut needs also wedges the panel, so the reroute
+  in [`validation/reroute-busy.md`](validation/reroute-busy.md) comes first.
 - [ ] **M3-05** Witty Pi switch while running: a falling edge on GPIO4
   requests power-off. Ignore the line while it settles after boot.
 - [ ] **M3-06** Stay-awake controls (T11): a setting, a flag file on the boot
