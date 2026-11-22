@@ -63,7 +63,10 @@ class PanelButtons:
             logger.warning("buttons unavailable: %s", error)
             return
 
-        loop = asyncio.get_event_loop_policy().get_event_loop()
+        loop = self._loop
+        if loop is None:  # pragma: no cover - events() always sets it first
+            logger.warning("buttons started without an event loop")
+            return
         try:
             while not self._stop.is_set():
                 # gpiod 2.2 has no timeout on read_edge_events; wait first.
@@ -86,6 +89,8 @@ class PanelButtons:
 
     async def events(self) -> AsyncIterator[str]:
         """Yield button names as they are pressed."""
+        # Captured before the reader thread starts: a thread has no loop of its
+        # own, and looking one up there raises "no current event loop".
         self._loop = asyncio.get_running_loop()
         self._queue = asyncio.Queue()
         self.start()

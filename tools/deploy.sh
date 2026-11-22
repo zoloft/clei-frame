@@ -18,7 +18,10 @@ fi
 
 echo "deploying $(basename "$DEB") to $HOST"
 scp -q "$DEB" "$HOST:/tmp/clei-frame.deb"
-ssh "$HOST" 'sudo -n apt-get install -y /tmp/clei-frame.deb 2>&1 | tail -5; rm -f /tmp/clei-frame.deb'
+# dpkg -i rather than apt: while the version does not change between builds,
+# apt treats the package as current and does nothing, silently leaving the old
+# files on the device. dpkg reinstalls unconditionally.
+ssh "$HOST" 'sudo -n dpkg -i /tmp/clei-frame.deb 2>&1 | tail -4; sudo -n apt-get -f install -y >/dev/null 2>&1; rm -f /tmp/clei-frame.deb'
 
 echo "--- boot configuration"
 ssh "$HOST" 'sudo -n clei-frame-setup --check || true'

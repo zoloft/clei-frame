@@ -108,6 +108,18 @@ def test_apply_writes_both_files(tmp_path: Path) -> None:
     assert "ip6-localhost" in content
 
 
+def test_the_running_name_stays_resolvable_until_the_reboot(tmp_path: Path) -> None:
+    """Otherwise every sudo in between warns that the host cannot be resolved."""
+    write(tmp_path, "etc/hostname", "DietPi\n")
+    hosts = write(tmp_path, "etc/hosts", "127.0.0.1\tlocalhost\n")
+
+    apply(
+        HostnamePlan(current="DietPi", wanted="eink-1a2b3c4d", changed=("hostname",)), root=tmp_path
+    )
+
+    assert "127.0.1.1\teink-1a2b3c4d DietPi" in hosts.read_text()
+
+
 def test_apply_replaces_an_old_loopback_entry(tmp_path: Path) -> None:
     write(tmp_path, "etc/hostname", "DietPi\n")
     hosts = write(tmp_path, "etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\tDietPi\n")
@@ -117,8 +129,10 @@ def test_apply_replaces_an_old_loopback_entry(tmp_path: Path) -> None:
     )
 
     content = hosts.read_text()
-    assert "DietPi" not in content
-    assert content.count("127.0.1.1") == 1
+    assert "127.0.1.1" in content and content.count("127.0.1.1") == 1
+    assert "eink-1a2b3c4d" in content
+    # The previous name remains as an alias until the reboot.
+    assert content.count("DietPi") == 1
 
 
 def test_apply_adds_the_loopback_entry_when_missing(tmp_path: Path) -> None:

@@ -3,8 +3,8 @@
 | | |
 | --- | --- |
 | Last updated | 2026-11-19 |
-| Current position | HTTP API, pairing and tokens are working and tested. mDNS, hostname and Wi-Fi are next; O14 is parked. |
-| Next task | M4-16 (validate on the frame); the reroute is parked with the hardware |
+| Current position | M4 complete and validated on the frame. BLE (M5) is the last transport before the images and the app. |
+| Next task | M5-01 (the Bluetooth contract); the reroute is parked with the hardware |
 | Blocked on | Nothing |
 
 Keep this table current: it is the first thing read when work resumes.
@@ -475,11 +475,12 @@ be held awake for development.
   every request. `make api-test` runs it against a throwaway simulator and CI
   does the same. Wi-Fi join is the one gap, because sealing a passphrase needs
   crypto the YAML runner cannot do.
-- [ ] **M4-16 (hands)** Validation on the real frame, recorded in
-  `brain/validation/backend.md`: full Bruno run; uploads of several formats,
-  sizes and orientations checked on the panel; Wi-Fi change and rollback;
-  pairing and revocation; hostname override; discovery from another machine;
-  power-off through the API.
+- [x] **M4-16 (hands)** Validation on the real frame, recorded in
+  `brain/validation/backend.md`: the full Bruno run passed 12/12 against the
+  frame, pairing and re-advertisement worked, discovery worked from the LAN,
+  and the hostname landed. Four defects were found by deploying and fixed. Not
+  covered: the Wi-Fi join (needs the sealed-secret path the app will use), and
+  the panel-quality checklist below.
 
 **Gate G2 (D11).** The Bruno suite passes against the real frame, and the user
 has signed both validation records (`display.md`, `backend.md`). Phase B does

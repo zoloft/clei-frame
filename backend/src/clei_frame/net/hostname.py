@@ -48,8 +48,13 @@ def _read(path: Path) -> str:
         return ""
 
 
-def _hosts_with_name(content: str, name: str) -> str:
-    """Point 127.0.1.1 at ``name``, keeping every other line."""
+def _hosts_with_name(content: str, name: str, alias: str = "") -> str:
+    """Point 127.0.1.1 at ``name``, keeping every other line.
+
+    ``alias`` is the name the kernel still has until the reboot; without it
+    every ``sudo`` in between complains that the host cannot be resolved.
+    """
+    target = name if not alias or alias == name else f"{name} {alias}"
     lines = content.splitlines()
     kept: list[str] = []
     seen_loopback = False
@@ -58,13 +63,13 @@ def _hosts_with_name(content: str, name: str) -> str:
         stripped = line.strip()
         if stripped.startswith("127.0.1.1"):
             if not seen_loopback:
-                kept.append(f"127.0.1.1\t{name}")
+                kept.append(f"127.0.1.1\t{target}")
                 seen_loopback = True
             continue
         kept.append(line)
 
     if not seen_loopback:
-        kept.append(f"127.0.1.1\t{name}")
+        kept.append(f"127.0.1.1\t{target}")
 
     return "\n".join(kept).rstrip("\n") + "\n"
 
@@ -94,7 +99,7 @@ def apply(plan_in: HostnamePlan, *, root: Path = Path("/")) -> None:
     hostname_file.write_text(plan_in.wanted + "\n")
 
     hosts = _read(hosts_file) or "127.0.0.1\tlocalhost\n"
-    hosts_file.write_text(_hosts_with_name(hosts, plan_in.wanted))
+    hosts_file.write_text(_hosts_with_name(hosts, plan_in.wanted, plan_in.current))
 
     logger.info("hostname set to %s (a reboot is needed for it to take effect)", plan_in.wanted)
 

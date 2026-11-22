@@ -15,6 +15,7 @@ import contextlib
 import logging
 import os
 import signal
+import socket
 import sys
 import time
 
@@ -239,11 +240,17 @@ class Frame:
             self.settings.frame.hostname, self.identity.hostname
         )
         try:
-            current = hostname_module._read(hostname_module.HOSTNAME_FILE).strip()
+            # The running name, not the file: they differ between the first
+            # change and the reboot, and it is the running name that sudo and
+            # every other tool try to resolve.
+            current = socket.gethostname()
             plan = hostname_module.plan(current, wanted, paths=("/etc/hosts",))
             if plan.changed:
-                hostname_module.apply(plan)
                 logger.info("hostname will be %s after the next reboot", wanted)
+            # Applied even when the name already matches: /etc/hosts may still
+            # be missing the loopback entry, which is what makes every sudo
+            # complain that the host cannot be resolved.
+            hostname_module.apply(plan)
         except Exception as error:
             logger.warning("could not set the hostname: %s", error)
 
@@ -272,68 +279,17 @@ class Frame:
         again, and the log explains what happened.
         """
         try:
+            if not self.tokens.any_paired():
+                # A frame nobody has paired is no use as a photo frame: it
+                # shows how to pair, and leaves the code up until someone does.
+                payload = f"cleiframe://pair?uuid={self.identity.uuid}&code={self.pairing.code}&v=1"
+                await self.service.screen("setup", payload=payload, code=self.pairing.code)
+                logger.info("pairing screen shown; the code is on the panel")
+                return
+
             if self._show_ready:
                 await self._draw_ready_screen()
             else:
-                await self.service.show_current()
-        except DisplayError as error:
-            logger.error("could not draw the startup screen: %s", error)
-
-    def _apply_hostname(self) -> None:
-        """Bring the hostname in line with the identity, once.
-
-        Done before mDNS so the service record and the hostname agree from the
-        first announcement. A failure is logged, never fatal: a frame with the
-        wrong hostname still works, and refusing to start over it would be
-        worse.
-        """
-        wanted = hostname_module.effective_name(
-            self.settings.frame.hostname, self.identity.hostname
-        )
-        try:
-            current = hostname_module._read(hostname_module.HOSTNAME_FILE).strip()
-            plan = hostname_module.plan(current, wanted, paths=("/etc/hosts",))
-            if plan.changed:
-                hostname_module.apply(plan)
-                logger.info("hostname will be %s after the next reboot", wanted)
-        except Exception as error:
-            logger.warning("could not set the hostname: %s", error)
-
-    async def _advertisement(self):
-        return advertisement_for(
-            identity=self.identity,
-            port=self.settings.api.port,
-            name=self.settings.frame.name,
-            version=__version__,
-            paired=self.tokens.any_paired(),
-        )
-
-    async def _advertise(self) -> None:
-        await self.mdns.start(await self._advertisement())
-
-    async def _refresh_advertisement(self) -> None:
-        """Re-publish after pairing, so the TXT record stops saying "not paired"."""
-        if self.mdns.advertising:
-            await self.mdns.update(await self._advertisement())
-
-    async def _draw_startup_screen(self) -> None:
-        """A frame nobody has paired shows how to pair; otherwise it says hello."""
-        if not self.tokens.any_paired():
-            payload = f"cleiframe://pair?uuid={self.identity.uuid}&code={self.pairing.code}&v=1"
-            try:
-                await self.service.screen("setup", payload=payload, code=self.pairing.code)
-            except DisplayError as error:
-                logger.error("could not draw the pairing screen: %s", error)
-            return
-
-        try:
-            await self.service.screen(
-                "ready",
-                name=self.settings.frame.name or self.identity.hostname,
-                detail="Ready",
-            )
-            await asyncio.sleep(READY_SCREEN_SECONDS)
-            if not self.worker.busy:
                 await self.service.show_current()
         except DisplayError as error:
             logger.error("could not draw the startup screen: %s", error)
