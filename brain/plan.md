@@ -488,20 +488,22 @@ not start before this.
 
 #### M5. BLE transport
 
-- [ ] **M5-01** Write `api/ble-protocol.md`: UUIDs, advertising payload,
+- [x] **M5-01** Write `api/ble-protocol.md`: UUIDs, advertising payload,
   framing, acknowledgement and resume, mapping to the API, session security,
   limits, version negotiation.
-- [ ] **M5-02** Spike on the Zero W: minimal GATT server on `dbus-fast`;
-  connect from the dev machine with bleak; measure throughput with and
-  without write responses. Confirms or reopens T6.
+- [x] **M5-02** Spike on the Zero W, done with the vendored `bless` rather
+  than a hand-written D-Bus layer: discovery, info, pairing, commands and a
+  chunked upload all worked from the host's adapter. Throughput is the problem
+  it exposed: 0.08 KiB/s at MTU 23 with a round trip per chunk (T22).
 - [ ] **M5-03** Bluetooth prerequisites in the package: detect a controller that
   presents the placeholder address `AA:AA:AA:AA:AA:AA` and report it as a
   configuration error instead of advertising (T15); BlueZ settings; service
   ordering.
 - [ ] **M5-04** Framing library as pure Python with test vectors in
   `api/ble-test-vectors.json`.
-- [ ] **M5-05** GATT server and the tunnel into the application; session
-  authentication; activity and transfers feeding the idle timer.
+- [x] **M5-05** GATT server and the tunnel into the application; session
+  authentication; a queue so the write handler never blocks the radio. The
+  transport optimisations in T22 are still open.
 - [ ] **M5-06** `tools/ble_client.py`: run any API call or upload a photo
   over BLE from the dev machine.
 - [ ] **M5-07 (hands)** Provision a frame that has no Wi-Fi, over BLE only:

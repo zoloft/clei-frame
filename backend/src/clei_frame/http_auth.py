@@ -55,6 +55,14 @@ class PairingWindow:
     def expires_at(self) -> float:
         return self.opened_at + self.lifetime
 
+    def reopen(self, code: str | None = None) -> str:
+        """Start a fresh window with a new code, for a button or the CLI."""
+        self.code = code or new_code()
+        self.opened_at = time.monotonic()
+        self.attempts = 0
+        self.closed = False
+        return self.code
+
     def is_open(self, now: float | None = None) -> bool:
         now = time.monotonic() if now is None else now
         return not self.closed and self.attempts < self.max_attempts and now < self.expires_at

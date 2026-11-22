@@ -12,3 +12,8 @@
 --
 inky==2.6.0 --hash=sha256:3fd163e937f14f973e593a69e9558eba6fe666d5e46a17e7a82ff30849d7d009
 gpiodevice==0.1.0 --hash=sha256:4d1716ebed3068dd233e9851612773cbdf7a194289b8ea0aaf712f2fe90b1adb
+# BLE peripheral over BlueZ. Debian 13 has no version of this that matches the
+# Bleak it ships, so it is vendored like inky (decision T6). 0.2.6 is the
+# release that works with the dbus-next in trixie; the prototype on this board
+# ran it successfully.
+bless==0.2.6 --hash=sha256:2b4b4ce8ee70a987886f22ca369e2093624aea315abe609bd01499f2d16056d1

@@ -491,6 +491,43 @@ time.
 Lesson for the next fault of this kind: run `panel_health.py` first. It
 separates "no power", "no SPI", "BUSY clamped" and "panel stuck" in one pass.
 
+## Bluetooth measured, 2026-11-23
+
+The GATT service works end to end on the frame: the host's adapter found
+`eink-b6b3b87d`, read the information characteristic, paired with the panel
+code, ran commands, and uploaded a photo in chunks. What it also did was
+measure how slow this link is.
+
+| Measurement | Result |
+| --- | --- |
+| Discovery | `eink-b6b3b87d  B8:27:EB:13:AC:30` from the host's USB adapter |
+| Negotiated MTU | **23** (the default; nothing requested more) |
+| `status` round trip | 648 ms, averaged over 20 |
+| Throughput | **0.08 KiB/s** (17,728 bytes in 212.9 s, 180-byte chunks) |
+| A 40 KB photo would take | about 8 minutes |
+
+The cause is arithmetic rather than a mystery: with MTU 23 each GATT write
+carries 20 bytes, each chunk is one request and one response, and each
+round trip costs about 650 ms on this Zero W. Small MTU plus a round trip per
+chunk is 100× the cost it needs to be.
+
+What this means for the protocol (to be done before the app depends on it):
+
+1. **Ask for a larger MTU.** BlueZ negotiates automatically, but a peripheral
+   built on `bless` does not request one, so the link stays at 23. If the
+   server side can expose MTU acquisition, chunks go from 180 bytes to ~240 and
+   the round-trip count falls by more than ten.
+2. **Write without response for the data path,** with an application-level ack
+   every N chunks. That removes the per-chunk round trip entirely; the current
+   design pays for reliability twice, once at ATT and once at the checksum.
+3. **Downsize harder in the app.** At this speed the app should send a
+   panel-sized JPEG (100–200 KB at quality 60) only when the frame is on the
+   LAN, and something much smaller over Bluetooth.
+
+The chunked design is still right — the resume-after-disconnect property is
+what a flaky radio needs — but its constants are wrong and the spike was the
+cheap way to find out.
+
 ## Experiment log
 
 Panel and power experiments, newest last. The commands are in

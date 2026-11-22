@@ -26,8 +26,12 @@ python3-spidev
 python3-smbus2
 python3-libgpiod
 
-# Bluetooth peripheral over BlueZ D-Bus. See decision T6.
+# Bluetooth: dbus-fast for reading adapter state, dbus-next for the vendored
+# GATT server (bless), and bleak because bless imports its BlueZ helpers. See
+# decision T6.
 python3-dbus-fast
+python3-dbus-next
+python3-bleak
 
 # Network: mDNS advertisement and system integration.
 python3-zeroconf

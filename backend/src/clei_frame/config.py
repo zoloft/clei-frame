@@ -81,6 +81,12 @@ class ButtonSettings(BaseModel):
     d: ButtonAction = Field("power_off", description="bottom button")
 
 
+class BleSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(True, description="advertise and serve the BLE tunnel while awake")
+
+
 class ApiSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -94,6 +100,7 @@ class Settings(BaseModel):
     display: DisplaySettings = Field(default_factory=DisplaySettings)
     power: PowerSettings = Field(default_factory=PowerSettings)
     api: ApiSettings = Field(default_factory=ApiSettings)
+    ble: BleSettings = Field(default_factory=BleSettings)
     buttons: ButtonSettings = Field(default_factory=ButtonSettings)
 
 

@@ -53,6 +53,11 @@ def build_parser() -> argparse.ArgumentParser:
     display.add_parser("previous", help="previous photo")
     display.add_parser("test-pattern", help="draw colour bars")
 
+    pairing = commands.add_parser("pairing", help="pairing with a device").add_subparsers(
+        dest="pairing_command", required=True
+    )
+    pairing.add_parser("start", help="open a window and show the code on the panel")
+
     power = commands.add_parser("power", help="the power board").add_subparsers(
         dest="power_command", required=True
     )
@@ -74,6 +79,8 @@ def to_request(args: argparse.Namespace) -> tuple[str, dict]:
     """Translate parsed arguments into one command for the daemon."""
     if args.command == "status":
         return "status", {}
+    if args.command == "pairing" and args.pairing_command == "start":
+        return "pairing.start", {}
     if args.command == "power" and args.power_command == "status":
         return "power.status", {}
     if args.command == "photos":
@@ -142,6 +149,8 @@ async def send(socket_path: str, command: str, args: dict, *, raw: bool) -> int:
         print(json.dumps(result, indent=2))
     elif command == "status":
         print(format_status(result))
+    elif command == "pairing.start":
+        print(f"pairing code {result['code']} (shown on the panel, {result['expires_in']}s)")
     elif command == "power.status":
         board = result.get("board")
         print(f"manage power  {'yes' if result['manage_power'] else 'no'}")

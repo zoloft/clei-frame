@@ -326,6 +326,17 @@ class FrameService:
             await self.on_paired()
         return {"token": token, "client_id": client.id}
 
+    async def start_pairing(self) -> dict[str, Any]:
+        """Open a pairing window and put the code on the panel."""
+        if self.pairing is None:
+            raise CommandError("pairing is not available on this frame")
+
+        code = self.pairing.reopen()
+        payload = f"cleiframe://pair?uuid={self.identity.uuid}&code={code}&v=1"
+        await self.screen("setup", payload=payload, code=code)
+        logger.info("pairing window opened")
+        return {"code": code, "expires_in": int(self.pairing.lifetime)}
+
     async def clear_pairing_screen(self) -> None:
         """Put the photo back once pairing is done, so the code is not left up."""
         await self.show_current()
@@ -367,6 +378,8 @@ class FrameService:
                     return self.power_status()
                 case "power.off":
                     return await self.request_power_off()
+                case "pairing.start":
+                    return await self.start_pairing()
                 case "photos.list":
                     return self.list_photos()
                 case "photos.add":

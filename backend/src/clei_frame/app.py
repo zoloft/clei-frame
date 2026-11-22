@@ -21,6 +21,8 @@ import time
 
 from clei_frame import __version__, logbuffer
 from clei_frame.api import Api
+from clei_frame.ble.server import BleServer
+from clei_frame.ble.tunnel import BleTunnel
 from clei_frame.config import load as load_settings
 from clei_frame.control import FrameService, serve
 from clei_frame.domain.buttons import BUTTON_PINS, ButtonDecoder
@@ -124,6 +126,15 @@ class Frame:
         self.service.pairing = self.pairing
         self.service.tokens = self.tokens
         self.service.on_paired = self._refresh_advertisement
+        # The tunnel is created even when disabled, so the tests and the CLI
+        # can drive it without a radio.
+        self.tunnel = BleTunnel(self.service, self.tokens, staging=self.paths.run / "ble-uploads")
+        self.ble = BleServer(
+            self.tunnel,
+            self.identity,
+            name=self.identity.hostname,
+            paired=self.tokens.any_paired(),
+        )
         self.mdns = MdnsService(self.settings.api.port)
         self.wifi = detect_backend(self.paths.root)
         self.api = Api(
@@ -196,6 +207,8 @@ class Frame:
 
         self._apply_hostname()
         await self._advertise()
+        if self.settings.ble.enabled:
+            await self.ble.start()
 
         self._buttons_task = asyncio.create_task(self._watch_buttons(), name="buttons")
         return server
@@ -327,6 +340,7 @@ class Frame:
             self._buttons_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._buttons_task
+        await self.ble.stop()
         await self.mdns.stop()
         self.led.close()
         await self.worker.stop()

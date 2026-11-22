@@ -62,3 +62,8 @@ a = "next"
 b = "previous"
 c = "info"
 d = "power_off"
+
+[ble]
+# Serve the Bluetooth tunnel while the frame is awake. The app uses it as a
+# fallback when the frame cannot be reached on the LAN.
+enabled = true

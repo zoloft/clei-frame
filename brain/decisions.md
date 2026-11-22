@@ -183,6 +183,14 @@ battery operation needs the hardware reroute in O3.
 Consequence: with the current hardware the frame cannot cut its own power. It
 runs on mains until O3 is decided.
 
+### T22. Bluetooth needs a bigger MTU and write-without-response
+
+The first measured link ran at 0.08 KiB/s: MTU 23, one request/response round
+trip (650 ms) per 180-byte chunk. Before the app depends on Bluetooth, the
+tunnel has to ask for a larger MTU and use write-without-response for the data
+path with windowed acknowledgements. Chunking stays, because resuming after a
+disconnect is the property that matters.
+
 ### T21. Refresh completion is a 2 s stable high, with a per-speed cap
 
 `_refresh_wait` is replaced by: wait until BUSY has been continuously high for
