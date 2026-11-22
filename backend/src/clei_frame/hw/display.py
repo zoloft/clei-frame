@@ -116,7 +116,7 @@ SPEEDS = {"normal": "NORMAL", "medium": "MEDIUM", "fast": "FAST"}
 class InkyDisplay:
     """The real panel, through the vendored `inky` driver."""
 
-    def __init__(self, *, speed: str = "normal") -> None:
+    def __init__(self, *, speed: str = "normal", busy_pin: int = 17) -> None:
         try:
             from inky.inky_el133uf1 import Inky
         except ImportError as error:  # pragma: no cover - only on a machine without it
@@ -130,11 +130,17 @@ class InkyDisplay:
             "medium": Inky.MEDIUM,
             "fast": Inky.FAST,
         }
-        self._device = Inky(speed=self._speeds[speed])
+        self._device = Inky(speed=self._speeds[speed], busy_pin=busy_pin)
         self.size: Size = (self._device.width, self._device.height)
         # Our wait replaces the library's; everything else stays the same.
         self._device._refresh_wait = lambda timeout=None: wait_until_ready(self._device)
-        logger.info("panel ready: %sx%s, %s refresh", self.size[0], self.size[1], speed)
+        logger.info(
+            "panel ready: %sx%s, %s refresh, BUSY on GPIO%d",
+            self.size[0],
+            self.size[1],
+            speed,
+            busy_pin,
+        )
 
     def show(self, image: Image.Image, speed: str | None = None) -> None:
         if image.size != self.size:
@@ -190,8 +196,14 @@ class SimulatorDisplay:
         pass
 
 
-def open_display(*, simulate: bool, frame_directory: Path, speed: str = "normal") -> Display:
+def open_display(
+    *,
+    simulate: bool,
+    frame_directory: Path,
+    speed: str = "normal",
+    busy_pin: int = 17,
+) -> Display:
     """The panel the daemon should talk to."""
     if simulate:
         return SimulatorDisplay(frame_directory)
-    return InkyDisplay(speed=speed)
+    return InkyDisplay(speed=speed, busy_pin=busy_pin)

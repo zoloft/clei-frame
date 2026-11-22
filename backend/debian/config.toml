@@ -24,6 +24,11 @@ fit = "cover"
 # Colour saturation before dithering: 0.0 is pale, 1.0 fully saturated.
 tone = 0.5
 
+# BCM pin the panel's BUSY line is connected to. Change this to the rerouted
+# pin (for example 23) after moving the wire off GPIO17, which the Witty Pi
+# needs for SYS_UP.
+busy_pin = 17
+
 [power]
 # Seconds without activity before the frame shuts down and the Witty Pi cuts
 # power. Zero disables the timer.
@@ -32,6 +37,15 @@ idle_seconds = 180
 # Set to false on a frame with no Witty Pi, or while developing, so the daemon
 # never powers the system off.
 manage_power = true
+
+# Shut down cleanly below this input voltage, in volts. 0 disables it. Only has
+# an effect when a Witty Pi answers.
+low_voltage = 0.0
+
+# Send the Witty Pi its SYS_UP pulse at boot and before halting. Leave this
+# false until the panel's BUSY line has been rerouted away from GPIO17: driving
+# that pin while the panel is attached clamps BUSY and wedges the panel.
+send_sysup = false
 
 [api]
 # Port for HTTP on the local network.

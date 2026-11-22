@@ -69,7 +69,9 @@ class Frame:
             simulate=simulate,
             frame_directory=self.paths.run / "frames",
             speed=self.settings.display.speed,
+            busy_pin=self.settings.display.busy_pin,
         )
+        self._configure_power()
         self.library = Library(
             self.storage,
             self.paths,
@@ -90,6 +92,37 @@ class Frame:
             identity=self.identity,
         )
         self._show_ready = show_ready
+
+    def _configure_power(self) -> None:
+        """Apply the power settings to the Witty Pi, if there is one.
+
+        A frame without the board is a supported configuration: everything
+        here is skipped, and the daemon simply never powers the system off.
+        """
+        from clei_frame.hw.wittypi import WittyError, WittyPi
+
+        board = WittyPi()
+        try:
+            if not board.present():
+                logger.info("no Witty Pi found; power management is unavailable")
+                return
+            board.set_cut_delay(25.0)
+            low = self.settings.power.low_voltage
+            board.set_low_voltage(low if low > 0 else None)
+            state = board.state()
+            logger.info(
+                "power board: firmware 0x%02x rev %d, input %.2f V, cut delay %.0f s, "
+                "low voltage %s",
+                state.firmware_id,
+                state.firmware_revision,
+                state.input_voltage,
+                state.cut_delay,
+                "disabled" if state.low_voltage is None else f"{state.low_voltage:.1f} V",
+            )
+        except WittyError as error:
+            logger.warning("could not configure the power board: %s", error)
+        finally:
+            board.close()
 
     async def start(self) -> asyncio.AbstractServer:
         await self.worker.start()

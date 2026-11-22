@@ -53,6 +53,11 @@ def build_parser() -> argparse.ArgumentParser:
     display.add_parser("previous", help="previous photo")
     display.add_parser("test-pattern", help="draw colour bars")
 
+    power = commands.add_parser("power", help="the power board").add_subparsers(
+        dest="power_command", required=True
+    )
+    power.add_parser("status", help="what the Witty Pi reports")
+
     screen = commands.add_parser("screen", help="draw a status screen").add_subparsers(
         dest="screen_command", required=True
     )
@@ -69,6 +74,8 @@ def to_request(args: argparse.Namespace) -> tuple[str, dict]:
     """Translate parsed arguments into one command for the daemon."""
     if args.command == "status":
         return "status", {}
+    if args.command == "power" and args.power_command == "status":
+        return "power.status", {}
     if args.command == "photos":
         if args.photos_command == "list":
             return "photos.list", {}
@@ -135,6 +142,24 @@ async def send(socket_path: str, command: str, args: dict, *, raw: bool) -> int:
         print(json.dumps(result, indent=2))
     elif command == "status":
         print(format_status(result))
+    elif command == "power.status":
+        board = result.get("board")
+        print(f"manage power  {'yes' if result['manage_power'] else 'no'}")
+        print(f"idle timeout  {result['idle_seconds']}s")
+        print(f"send SYS_UP   {'yes' if result['send_sysup'] else 'no (reroute first)'}")
+        if board:
+            low = board["low_voltage"]
+            firmware = f"0x{board['firmware_id']:02x} rev {board['firmware_revision']}"
+            print(f"witty pi      firmware {firmware}, input {board['input_voltage']:.2f} V")
+            print(
+                f"cut delay     {board['cut_delay']:.0f}s, low voltage "
+                + ("disabled" if low is None else f"{low:.1f} V")
+            )
+            print(f"last wake     {board['action_reason']}")
+        else:
+            print("witty pi      not present")
+        if result.get("error"):
+            print(f"error         {result['error']}")
     elif command == "photos.list":
         for photo in result["photos"]:
             print(f"{photo['id']}  {photo['title']}")

@@ -40,6 +40,12 @@ class DisplaySettings(BaseModel):
     tone: float = Field(
         0.5, ge=0.0, le=1.0, description="0 pale, 1 fully saturated, before dithering"
     )
+    busy_pin: int = Field(
+        17,
+        ge=0,
+        le=27,
+        description="BCM pin the panel's BUSY line is wired to after the reroute",
+    )
 
 
 class PowerSettings(BaseModel):
@@ -47,6 +53,16 @@ class PowerSettings(BaseModel):
 
     idle_seconds: int = Field(180, ge=0, description="idle time before power off; 0 disables")
     manage_power: bool = Field(True, description="power the frame off when idle")
+    low_voltage: float = Field(
+        0.0,
+        ge=0.0,
+        le=25.5,
+        description="shut down below this input voltage; 0 disables",
+    )
+    send_sysup: bool = Field(
+        False,
+        description="send the Witty Pi's SYS_UP pulse; only safe once BUSY is rerouted off GPIO17",
+    )
 
 
 class ApiSettings(BaseModel):

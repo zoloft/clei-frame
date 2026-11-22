@@ -174,6 +174,36 @@ class FrameService:
         await self.show_photo(photo)
         return {"shown": self._photo_dict(photo)}
 
+    def power_status(self) -> dict[str, Any]:
+        """What the power board says, and what the settings ask of it."""
+        from clei_frame.hw.wittypi import WittyError, WittyPi
+
+        result: dict[str, Any] = {
+            "manage_power": self.settings.power.manage_power,
+            "idle_seconds": self.settings.power.idle_seconds,
+            "send_sysup": self.settings.power.send_sysup,
+            "low_voltage_setting": self.settings.power.low_voltage,
+            "board": None,
+        }
+
+        board = WittyPi()
+        try:
+            if board.present():
+                state = board.state()
+                result["board"] = {
+                    "firmware_id": state.firmware_id,
+                    "firmware_revision": state.firmware_revision,
+                    "input_voltage": state.input_voltage,
+                    "cut_delay": state.cut_delay,
+                    "low_voltage": state.low_voltage,
+                    "action_reason": state.action_reason,
+                }
+        except WittyError as error:
+            result["error"] = str(error)
+        finally:
+            board.close()
+        return result
+
     async def screen(self, kind: str, **fields: Any) -> dict[str, Any]:
         size = self.display.size
         tone = self.settings.display.tone
@@ -207,6 +237,8 @@ class FrameService:
             match command:
                 case "status":
                     return self.status()
+                case "power.status":
+                    return self.power_status()
                 case "photos.list":
                     return self.list_photos()
                 case "photos.add":
