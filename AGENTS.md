@@ -19,9 +19,11 @@ image builder, and later a Kotlin Multiplatform companion app.
 
 Milestone M4 is complete and validated on the frame: the HTTP API, pairing,
 mDNS, hostname and Wi-Fi are working, and the Bruno collection passes 12/12
-against the real board (`brain/validation/backend.md`). Two things are open: the Inky buttons are not wired into the
-daemon yet (M2-12), and the frame cannot cut its own power because GPIO17 is
-shared with the panel (O14, decision T20).
+against the real board (`brain/validation/backend.md`).
+
+One thing blocks battery operation: the frame cannot cut its own power, because
+the Witty Pi's SYS_UP shares GPIO17 with the panel's BUSY line (O14, decision
+T20). The software half of the reroute is ready; the solder joint is pending.
 
 Milestone M1's soak proved boot, halt and power cut ten times over; the panel
 refresh in those cycles was not actually happening, which was found and fixed
