@@ -25,6 +25,10 @@ class FrameSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field("", description="shown in the app; empty means the hostname")
+    hostname: str = Field(
+        "",
+        description="mDNS/DNS name; empty means eink-<short id>. Changing it needs a reboot",
+    )
 
 
 class DisplaySettings(BaseModel):

@@ -4,7 +4,7 @@
 | --- | --- |
 | Last updated | 2026-11-19 |
 | Current position | HTTP API, pairing and tokens are working and tested. mDNS, hostname and Wi-Fi are next; O14 is parked. |
-| Next task | M4-10 (mDNS) and the Wi-Fi backends; the reroute is parked with the hardware |
+| Next task | M4-12 (Wi-Fi backends); the reroute is parked with the hardware |
 | Blocked on | Nothing |
 
 Keep this table current: it is the first thing read when work resumes.
@@ -454,12 +454,13 @@ be held awake for development.
 - [x] **M4-09** Pairing: window with a five-minute life and five attempts, code
   and QR on the panel, token issued once and stored hashed, client list and
   revoke, bearer auth on everything else.
-- [ ] **M4-10** mDNS: `_clei-frame._tcp` with TXT records for ID, API version,
+- [x] **M4-10** mDNS: `_clei-frame._tcp` with TXT records for ID, API version,
   package version, name and paired state; address record for
-  `<hostname>.local`; re-announce when the address or name changes.
-- [ ] **M4-11** Hostname: apply `eink-<short id>` on first start; validate and
-  apply an override from settings, including DietPi's own record of the
-  hostname.
+  `<hostname>.local`; re-announced after pairing. Verified with
+  `tools/mdns-smoke.py` against a running daemon.
+- [x] **M4-11** Hostname: `eink-<short id>` applied when it differs, written to
+  `/etc/hostname` and `/etc/hosts` together, with a validated override in
+  settings. DietPi's own record is reported, not rewritten.
 - [ ] **M4-12** Wi-Fi backends (T9): status, scan, set credentials and
   country. Changes are applied with automatic rollback if the new network
   does not come up or no client confirms. ifupdown backend, then

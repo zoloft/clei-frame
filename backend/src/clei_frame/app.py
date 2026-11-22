@@ -29,6 +29,8 @@ from clei_frame.hw.buttons import Led, PanelButtons
 from clei_frame.hw.display import DisplayError, open_display
 from clei_frame.identity import resolve_identity
 from clei_frame.imaging import screens
+from clei_frame.net import hostname as hostname_module
+from clei_frame.net.mdns import MdnsService, advertisement_for
 from clei_frame.paths import Paths
 from clei_frame.storage import Storage
 
@@ -111,7 +113,13 @@ class Frame:
             led=self.led,
         )
         self.service.log_buffer = self.log_buffer
-        self.api = Api(self.service, self.tokens, self.pairing).starlette()
+        self.mdns = MdnsService(self.settings.api.port)
+        self.api = Api(
+            self.service,
+            self.tokens,
+            self.pairing,
+            on_paired=self._refresh_advertisement,
+        ).starlette()
         self._show_ready = show_ready
 
     def _configure_power(self) -> None:
@@ -172,6 +180,9 @@ class Frame:
         self._http_task = asyncio.create_task(self._http.serve(), name="http")
         logger.info("HTTP API on port %d", self.settings.api.port)
 
+        self._apply_hostname()
+        await self._advertise()
+
         self._buttons_task = asyncio.create_task(self._watch_buttons(), name="buttons")
         return server
 
@@ -207,6 +218,43 @@ class Frame:
         elif action == "power_off":
             await self.service.request_power_off()
 
+    def _apply_hostname(self) -> None:
+        """Bring the hostname in line with the identity, once.
+
+        Done before mDNS so the service record and the hostname agree from the
+        first announcement. A failure is logged, never fatal: a frame with the
+        wrong hostname still works, and refusing to start over it would be
+        worse.
+        """
+        wanted = hostname_module.effective_name(
+            self.settings.frame.hostname, self.identity.hostname
+        )
+        try:
+            current = hostname_module._read(hostname_module.HOSTNAME_FILE).strip()
+            plan = hostname_module.plan(current, wanted, paths=("/etc/hosts",))
+            if plan.changed:
+                hostname_module.apply(plan)
+                logger.info("hostname will be %s after the next reboot", wanted)
+        except Exception as error:
+            logger.warning("could not set the hostname: %s", error)
+
+    async def _advertisement(self):
+        return advertisement_for(
+            identity=self.identity,
+            port=self.settings.api.port,
+            name=self.settings.frame.name,
+            version=__version__,
+            paired=self.tokens.any_paired(),
+        )
+
+    async def _advertise(self) -> None:
+        await self.mdns.start(await self._advertisement())
+
+    async def _refresh_advertisement(self) -> None:
+        """Re-publish after pairing, so the TXT record stops saying "not paired"."""
+        if self.mdns.advertising:
+            await self.mdns.update(await self._advertisement())
+
     async def _draw_startup_screen(self) -> None:
         """Draw something, but never let a panel fault stop the daemon.
 
@@ -221,6 +269,43 @@ class Frame:
                 await self.service.show_current()
         except DisplayError as error:
             logger.error("could not draw the startup screen: %s", error)
+
+    def _apply_hostname(self) -> None:
+        """Bring the hostname in line with the identity, once.
+
+        Done before mDNS so the service record and the hostname agree from the
+        first announcement. A failure is logged, never fatal: a frame with the
+        wrong hostname still works, and refusing to start over it would be
+        worse.
+        """
+        wanted = hostname_module.effective_name(
+            self.settings.frame.hostname, self.identity.hostname
+        )
+        try:
+            current = hostname_module._read(hostname_module.HOSTNAME_FILE).strip()
+            plan = hostname_module.plan(current, wanted, paths=("/etc/hosts",))
+            if plan.changed:
+                hostname_module.apply(plan)
+                logger.info("hostname will be %s after the next reboot", wanted)
+        except Exception as error:
+            logger.warning("could not set the hostname: %s", error)
+
+    async def _advertisement(self):
+        return advertisement_for(
+            identity=self.identity,
+            port=self.settings.api.port,
+            name=self.settings.frame.name,
+            version=__version__,
+            paired=self.tokens.any_paired(),
+        )
+
+    async def _advertise(self) -> None:
+        await self.mdns.start(await self._advertisement())
+
+    async def _refresh_advertisement(self) -> None:
+        """Re-publish after pairing, so the TXT record stops saying "not paired"."""
+        if self.mdns.advertising:
+            await self.mdns.update(await self._advertisement())
 
     async def _draw_startup_screen(self) -> None:
         """A frame nobody has paired shows how to pair; otherwise it says hello."""
@@ -273,6 +358,7 @@ class Frame:
             self._buttons_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._buttons_task
+        await self.mdns.stop()
         self.led.close()
         await self.worker.stop()
         self.display.close()

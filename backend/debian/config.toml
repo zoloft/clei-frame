@@ -10,6 +10,10 @@
 # Name shown in the app and on the pairing screen. Empty means the hostname.
 name = ""
 
+# Name used for <hostname>.local and the mDNS service. Empty means eink-<short
+# id>, derived from the board's serial number. Changing it takes a reboot.
+hostname = ""
+
 [display]
 # Refresh mode for photos: normal, medium or fast. On this panel fast is
 # quicker (about 11 s against 22 s) but visibly duller, so photos use normal

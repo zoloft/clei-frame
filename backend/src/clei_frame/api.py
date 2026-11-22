@@ -56,10 +56,17 @@ def json_result(payload: dict[str, Any], status: int = 200) -> JSONResponse:
 class Api:
     """The HTTP surface. One instance, many requests."""
 
-    def __init__(self, service: FrameService, tokens: TokenStore, pairing: PairingWindow) -> None:
+    def __init__(
+        self,
+        service: FrameService,
+        tokens: TokenStore,
+        pairing: PairingWindow,
+        on_paired: object | None = None,
+    ) -> None:
         self.service = service
         self.tokens = tokens
         self.pairing = pairing
+        self.on_paired = on_paired
         self.openapi_path = Path(__file__).resolve().parents[3] / "api" / "openapi.yaml"
 
     # -- helpers -----------------------------------------------------------
@@ -118,6 +125,8 @@ class Api:
         # panel, so it cannot be read off later.
         self.pairing.closed = True
         await self.service.clear_pairing_screen()
+        if self.on_paired is not None:
+            await self.on_paired()
         return json_result({"token": token, "client_id": client.id})
 
     async def clients(self, request: Request) -> Response:
