@@ -13,6 +13,7 @@ import argparse
 import asyncio
 import contextlib
 import logging
+import os
 import signal
 import sys
 import time
@@ -103,7 +104,10 @@ class Frame:
         )
         self.log_buffer = logbuffer.install()
         self.tokens = TokenStore(self.storage)
-        self.pairing = PairingWindow()
+        # A fixed code is a test affordance for the Bruno collection and only
+        # honoured in simulation; on a frame the code is always random.
+        fixed_code = os.environ.get("CLEI_FRAME_PAIRING_CODE") if simulate else None
+        self.pairing = PairingWindow(code=fixed_code) if fixed_code else PairingWindow()
         self.service = FrameService(
             paths=self.paths,
             storage=self.storage,

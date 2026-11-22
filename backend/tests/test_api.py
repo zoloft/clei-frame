@@ -418,3 +418,24 @@ async def test_a_rolled_back_apply_is_reported(api) -> None:
         await asyncio.sleep(0.02)
     assert body["last_result"]["ok"] is False
     assert "rolled back" in body["last_result"]["detail"]
+
+
+@pytest.mark.asyncio
+async def test_multipart_upload_works_too(api) -> None:
+    """A person with curl or Bruno sends multipart; the app sends a raw body.
+
+    This test exists because the raw-body tests passed while the multipart path
+    was broken by a missing runtime dependency (python-multipart).
+    """
+    client, _service, pairing, _tokens, _wifi, _secrets = api
+    auth = await authed(client, pairing)
+
+    response = await client.post(
+        "/v1/photos",
+        files={"file": ("sample.png", photo_bytes(), "image/png")},
+        data={"title": "Multipart"},
+        headers=auth,
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["photo"]["title"] == "Multipart"

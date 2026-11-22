@@ -1,0 +1,25 @@
+info:
+  name: 11 Power off is refused honestly
+  type: http
+  seq: 11
+
+docs: |
+  With no power board able to cut the rail, the frame must say no rather than
+  halting into a powered, unreachable state. When the reroute is done and
+  `send_sysup` is true, this becomes a 202 and the expectation changes.
+
+http:
+  method: POST
+  url: "{{baseUrl}}/v1/power/off"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  assertions:
+    - expression: res.status
+      operator: eq
+      value: "409"
+
+settings:
+  encodeUrl: true

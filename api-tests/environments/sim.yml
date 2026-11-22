@@ -1,0 +1,12 @@
+name: sim
+variables:
+  - name: baseUrl
+    value: http://127.0.0.1:18080
+  - name: code
+    value: "123456"
+  - name: token
+    value: ""
+  - name: photoId
+    value: ""
+  - name: clientId
+    value: ""

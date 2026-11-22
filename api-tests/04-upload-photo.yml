@@ -1,0 +1,45 @@
+info:
+  name: 04 Upload photo
+  type: http
+  seq: 4
+
+docs: |
+  Multipart here for convenience; the app sends the same bytes as a raw body.
+  Both shapes reach the same pipeline. The returned id is kept for the rest of
+  the run.
+
+http:
+  method: POST
+  url: "{{baseUrl}}/v1/photos"
+  auth:
+    type: bearer
+    token: "{{token}}"
+  body:
+    type: multipart-form
+    data:
+      - name: title
+        value: "Bruno sample"
+        type: text
+      - name: file
+        value:
+          - "./sample.png"
+        type: file
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.photo) {
+          bru.setVar("photoId", body.photo.id);
+        }
+    - type: tests
+      code: |-
+        test("stores the photo", function () {
+          expect(res.getStatus()).to.equal(201);
+          expect(res.getBody().photo.id).to.be.a("string");
+          expect(res.getBody().photo.width).to.equal(1600);
+        });
+
+settings:
+  encodeUrl: true

@@ -4,7 +4,7 @@
 | --- | --- |
 | Last updated | 2026-11-19 |
 | Current position | HTTP API, pairing and tokens are working and tested. mDNS, hostname and Wi-Fi are next; O14 is parked. |
-| Next task | M4-12 (Wi-Fi backends); the reroute is parked with the hardware |
+| Next task | M4-16 (validate on the frame); the reroute is parked with the hardware |
 | Blocked on | Nothing |
 
 Keep this table current: it is the first thing read when work resumes.
@@ -470,10 +470,11 @@ be held awake for development.
   so it never crosses the LAN in clear text even though the transport is HTTP.
 - [ ] **M4-14** Simulator mode: `clei-frame --sim` runs the whole daemon on
   the dev machine and in CI.
-- [ ] **M4-15** Bruno collection in `api-tests/`: generated once from the
-  spec, then maintained by hand. Environments `sim` and `pi`. Assertions on
-  every request and chained flows (pair, upload, show, delete). CI runs it
-  against the simulator.
+- [x] **M4-15** Bruno collection in `api-tests/`: OpenCollection YAML, 12
+  requests, environments `sim` and `pi`, chained pairing and assertions on
+  every request. `make api-test` runs it against a throwaway simulator and CI
+  does the same. Wi-Fi join is the one gap, because sealing a passphrase needs
+  crypto the YAML runner cannot do.
 - [ ] **M4-16 (hands)** Validation on the real frame, recorded in
   `brain/validation/backend.md`: full Bruno run; uploads of several formats,
   sizes and orientations checked on the panel; Wi-Fi change and rollback;

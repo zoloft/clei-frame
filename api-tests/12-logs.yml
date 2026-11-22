@@ -1,0 +1,26 @@
+info:
+  name: 12 Logs
+  type: http
+  seq: 12
+
+http:
+  method: GET
+  url: "{{baseUrl}}/v1/logs"
+  params:
+    - name: limit
+      value: "20"
+      type: query
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  assertions:
+    - expression: res.status
+      operator: eq
+      value: "200"
+    - expression: res.body.lines
+      operator: isArray
+
+settings:
+  encodeUrl: true

@@ -1,0 +1,30 @@
+info:
+  name: 07 Show photo
+  type: http
+  seq: 7
+
+docs: |
+  Asynchronous by design: a refresh takes eleven to twenty-three seconds on the
+  panel, so the answer is 202 and the work happens behind the panel worker.
+
+http:
+  method: POST
+  url: "{{baseUrl}}/v1/display/show"
+  auth:
+    type: bearer
+    token: "{{token}}"
+  body:
+    type: json
+    data: |-
+      {
+        "photo_id": "{{photoId}}"
+      }
+
+runtime:
+  assertions:
+    - expression: res.status
+      operator: eq
+      value: "202"
+
+settings:
+  encodeUrl: true

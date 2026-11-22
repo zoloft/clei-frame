@@ -1,0 +1,30 @@
+info:
+  name: 10 Settings reject wiring keys
+  type: http
+  seq: 10
+
+docs: |
+  A negative test worth keeping: the BUSY pin and SYS_UP are wiring facts, not
+  preferences, and the API must refuse them however good the token is.
+
+http:
+  method: PATCH
+  url: "{{baseUrl}}/v1/settings"
+  auth:
+    type: bearer
+    token: "{{token}}"
+  body:
+    type: json
+    data: |-
+      {
+        "display.busy_pin": 23
+      }
+
+runtime:
+  assertions:
+    - expression: res.status
+      operator: eq
+      value: "422"
+
+settings:
+  encodeUrl: true

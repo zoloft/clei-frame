@@ -1,0 +1,11 @@
+info:
+  name: Clei Frame
+  version: "1.0.0"
+  description: |
+    The API a frame exposes on the local network, exercised as a workflow:
+    read the identity, pair with the code shown on the panel, then drive the
+    library and the display with the token that comes back.
+
+    Two environments: `sim` for the simulator on the development machine, `pi`
+    for the real frame. Run with `make api-test` or
+    `npx @usebruno/cli run api-tests --env sim`.

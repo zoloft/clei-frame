@@ -1,0 +1,22 @@
+info:
+  name: 05 List photos
+  type: http
+  seq: 5
+
+http:
+  method: GET
+  url: "{{baseUrl}}/v1/photos"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  assertions:
+    - expression: res.status
+      operator: eq
+      value: "200"
+    - expression: res.body.photos
+      operator: isArray
+
+settings:
+  encodeUrl: true

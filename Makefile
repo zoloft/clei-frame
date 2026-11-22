@@ -22,7 +22,7 @@ DOCKER_RUN := $(DOCKER_BASE) -w /src/$(BACKEND) $(DEV_IMAGE)
 DOCKER_RUN_ROOT := $(DOCKER_BASE) -w /src $(DEV_IMAGE)
 
 .PHONY: help container lint format test types check \
-        deb deploy vendor-hashes logs pi hil api-test image clean
+        deb deploy vendor-hashes logs pi hil api-test api-test-pi image clean
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -70,8 +70,24 @@ pi: ## Open a shell on the frame
 hil: ## Run the hardware tests against the frame
 	@echo "make hil is not available yet; see task M2-02 in brain/plan.md" >&2; exit 1
 
-api-test: ## Run the Bruno API collection
-	@echo "make api-test is not available yet; see task M4-15 in brain/plan.md" >&2; exit 1
+API_PORT ?= 18080
+API_ENV ?= sim
+CODE ?=
+
+api-test: ## Run the Bruno collection against a fresh simulator
+	@docker rm -f cf-api-test >/dev/null 2>&1 || true
+	@docker run -d --name cf-api-test -p $(API_PORT):8080 \
+		-v "$$(pwd)":/src -w /src \
+		-e PYTHONPATH=/src/backend/src -e CLEI_FRAME_ROOT=/tmp/cf-bruno \
+		-e CLEI_FRAME_PAIRING_CODE=123456 $(DEV_IMAGE) \
+		bash -c 'rm -rf /tmp/cf-bruno; python3 -m clei_frame --sim --skip-ready' >/dev/null
+	@sleep 8
+	@cd api-tests && npx -y @usebruno/cli run --env $(API_ENV); status=$$?; \
+		docker rm -f cf-api-test >/dev/null 2>&1; exit $$status
+
+api-test-pi: ## Run the collection against the frame; pass CODE=<code on the panel>
+	@test -n "$(CODE)" || { echo "usage: make api-test-pi CODE=123456 (the code shown on the panel)" >&2; exit 1; }
+	@cd api-tests && npx -y @usebruno/cli run --env pi --env-var code=$(CODE)
 
 image: ## Build the SD card image
 	@echo "make image is not available yet; see task M6-04 in brain/plan.md" >&2; exit 1

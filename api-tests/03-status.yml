@@ -1,0 +1,26 @@
+info:
+  name: 03 Status
+  type: http
+  seq: 3
+
+docs: |
+  Everything private needs the token. This is the first request that proves the
+  pairing actually produced a working credential.
+
+http:
+  method: GET
+  url: "{{baseUrl}}/v1/status"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  assertions:
+    - expression: res.status
+      operator: eq
+      value: "200"
+    - expression: res.body.photos.count
+      operator: isNumber
+
+settings:
+  encodeUrl: true

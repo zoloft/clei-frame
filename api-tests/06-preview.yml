@@ -1,0 +1,27 @@
+info:
+  name: 06 Preview (dithered)
+  type: http
+  seq: 6
+
+docs: |
+  Exactly what the panel draws: 1600x1200, six colours, dithered. Fetching it
+  is how the app shows "what you will get" before an upload.
+
+http:
+  method: GET
+  url: "{{baseUrl}}/v1/photos/{{photoId}}/preview"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  assertions:
+    - expression: res.status
+      operator: eq
+      value: "200"
+    - expression: res.headers["content-type"]
+      operator: eq
+      value: "image/png"
+
+settings:
+  encodeUrl: true

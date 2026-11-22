@@ -1,0 +1,26 @@
+info:
+  name: 01 Info
+  type: http
+  seq: 1
+
+docs: |
+  The only endpoint that answers without a token. If this works and the next
+  one fails, the frame is up and the problem is authentication.
+
+http:
+  method: GET
+  url: "{{baseUrl}}/v1/info"
+
+runtime:
+  assertions:
+    - expression: res.status
+      operator: eq
+      value: "200"
+    - expression: res.body.api_version
+      operator: eq
+      value: "1"
+    - expression: res.body.device_id
+      operator: isString
+
+settings:
+  encodeUrl: true

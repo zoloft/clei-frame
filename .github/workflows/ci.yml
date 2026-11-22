@@ -33,3 +33,25 @@ jobs:
           cache-to: type=gha,mode=max
 
       - run: make check
+
+  api:
+    name: API collection
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: devcontainer/Dockerfile
+          tags: clei-frame-dev
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # make api-test starts a throwaway simulator, runs the Bruno collection
+      # against it and removes it; node is preinstalled on the runner.
+      - run: make api-test

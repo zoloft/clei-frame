@@ -183,19 +183,34 @@ class Api:
         if length > MAX_UPLOAD_BYTES:
             return problem(413, "Image too large", f"limit is {MAX_UPLOAD_BYTES} bytes")
 
-        body = await request.body()
+        content_type = request.headers.get("content-type", "")
+
+        # Two shapes for the same thing: a raw image body (what the app and the
+        # Bluetooth tunnel send) and multipart (what a person with curl or an
+        # API client reaches for).
+        if content_type.startswith("multipart/form-data"):
+            form = await request.form()
+            upload = form.get("file")
+            if upload is None or not hasattr(upload, "read"):
+                return problem(400, "Multipart body needs a 'file' part")
+            body = await upload.read()
+            title = str(form.get("title", ""))
+            suffix = _suffix_for(getattr(upload, "content_type", "") or "")
+        else:
+            body = await request.body()
+            title = request.headers.get("x-clei-title", "")
+            suffix = _suffix_for(content_type)
+
         if not body:
             return problem(400, "Empty body")
         if len(body) > MAX_UPLOAD_BYTES:
             return problem(413, "Image too large")
 
-        suffix = _suffix_for(request.headers.get("content-type", ""))
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as handle:
             handle.write(body)
             temporary = Path(handle.name)
 
         try:
-            title = request.headers.get("x-clei-title", "")
             result = await self.service.add_photo(str(temporary), title=title)
         except CommandError as error:
             return problem(400, "Could not add the photo", str(error))

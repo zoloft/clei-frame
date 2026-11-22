@@ -1,0 +1,33 @@
+info:
+  name: 09 Settings
+  type: http
+  seq: 9
+
+docs: |
+  Dotted keys, validated before anything is stored. This changes the photo
+  speed to medium and back, which is a harmless round trip on any frame.
+
+http:
+  method: PATCH
+  url: "{{baseUrl}}/v1/settings"
+  auth:
+    type: bearer
+    token: "{{token}}"
+  body:
+    type: json
+    data: |-
+      {
+        "display.speed": "medium"
+      }
+
+runtime:
+  assertions:
+    - expression: res.status
+      operator: eq
+      value: "200"
+    - expression: res.body.display.speed
+      operator: eq
+      value: "medium"
+
+settings:
+  encodeUrl: true

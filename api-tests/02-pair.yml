@@ -1,0 +1,38 @@
+info:
+  name: 02 Pair
+  type: http
+  seq: 2
+
+docs: |
+  Exchange the code on the panel for a token. The token is saved into the
+  environment for the rest of the run; it is never printed.
+
+http:
+  method: POST
+  url: "{{baseUrl}}/v1/pairing"
+  body:
+    type: json
+    data: |-
+      {
+        "code": "{{code}}",
+        "client_name": "bruno"
+      }
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.getBody() && res.getBody().token) {
+          bru.setVar("token", res.getBody().token);
+          bru.setVar("clientId", res.getBody().client_id);
+        }
+    - type: tests
+      code: |-
+        test("pairs and returns a token", function () {
+          expect(res.getStatus()).to.equal(200);
+          expect(res.getBody().token).to.be.a("string");
+          expect(res.getBody().key).to.be.a("string");
+        });
+
+settings:
+  encodeUrl: true

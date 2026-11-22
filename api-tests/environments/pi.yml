@@ -1,0 +1,12 @@
+name: pi
+variables:
+  - name: baseUrl
+    value: http://192.168.1.71:8080
+  - name: code
+    value: ""
+  - name: token
+    value: ""
+  - name: photoId
+    value: ""
+  - name: clientId
+    value: ""
