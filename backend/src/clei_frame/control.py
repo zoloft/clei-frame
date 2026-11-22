@@ -50,6 +50,7 @@ class FrameService:
         worker: Worker,
         settings: Settings,
         identity: Identity,
+        led: object | None = None,
     ) -> None:
         self.paths = paths
         self.storage = storage
@@ -58,15 +59,29 @@ class FrameService:
         self.worker = worker
         self.settings = settings
         self.identity = identity
+        self.led = led
 
     # -- drawing -----------------------------------------------------------
 
     async def paint(self, image, speed: str | None = None) -> None:
-        """Draw an image, waiting until the panel has finished with it."""
+        """Draw an image, waiting until the panel has finished with it.
+
+        The LED is on while the panel works: on an e-ink frame a refresh takes
+        twenty seconds of apparent nothing, and a light is the only immediate
+        feedback the hardware can give.
+        """
         chosen = speed or self.settings.display.speed
-        await self.worker.submit(
-            "paint", lambda: asyncio.to_thread(self.display.show, image, chosen)
-        )
+
+        def draw() -> None:
+            if self.led is not None:
+                self.led.set(True)
+            try:
+                self.display.show(image, chosen)
+            finally:
+                if self.led is not None:
+                    self.led.set(False)
+
+        await self.worker.submit("paint", lambda: asyncio.to_thread(draw))
 
     async def show_photo(self, photo: Photo) -> None:
         path = self.library.rendered_path(photo)
@@ -174,6 +189,33 @@ class FrameService:
         await self.show_photo(photo)
         return {"shown": self._photo_dict(photo)}
 
+    async def request_power_off(self) -> dict[str, Any]:
+        """Refuse to halt the Pi while nothing would cut the power.
+
+        Halting with no SYS_UP leaves a powered, unresponsive Pi draining the
+        battery, which is worse than staying awake: the user can still press a
+        button or reach the app. Until the BUSY reroute is done (O14) the honest
+        answer is "not configured", shown on the panel.
+        """
+        if not self.settings.power.send_sysup:
+            logger.warning(
+                "power off requested, but SYS_UP is disabled: the Witty Pi would not cut "
+                "power (see O14), so the frame stays awake"
+            )
+            await self.screen(
+                "info",
+                title="Power off",
+                lines=[
+                    "Not configured",
+                    "The frame would stay",
+                    "powered with the Pi halted.",
+                    "Press a button to continue.",
+                ],
+            )
+            return {"powered_off": False, "reason": "sysup disabled"}
+
+        raise CommandError("the shutdown sequence arrives with M3-04")
+
     def power_status(self) -> dict[str, Any]:
         """What the power board says, and what the settings ask of it."""
         from clei_frame.hw.wittypi import WittyError, WittyPi
@@ -239,6 +281,8 @@ class FrameService:
                     return self.status()
                 case "power.status":
                     return self.power_status()
+                case "power.off":
+                    return await self.request_power_off()
                 case "photos.list":
                     return self.list_photos()
                 case "photos.add":

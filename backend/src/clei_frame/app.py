@@ -15,12 +15,15 @@ import contextlib
 import logging
 import signal
 import sys
+import time
 
 from clei_frame import __version__
 from clei_frame.config import load as load_settings
 from clei_frame.control import FrameService, serve
+from clei_frame.domain.buttons import BUTTON_PINS, ButtonDecoder
 from clei_frame.domain.jobs import Worker
 from clei_frame.domain.library import Library, LibrarySettings
+from clei_frame.hw.buttons import Led, PanelButtons
 from clei_frame.hw.display import DisplayError, open_display
 from clei_frame.identity import resolve_identity
 from clei_frame.imaging import screens
@@ -82,6 +85,16 @@ class Frame:
             ),
         )
         self.worker = Worker()
+        self.led = Led()
+        self.buttons = PanelButtons(BUTTON_PINS)
+        self.decoder = ButtonDecoder(
+            mapping={
+                "a": self.settings.buttons.a,
+                "b": self.settings.buttons.b,
+                "c": self.settings.buttons.c,
+                "d": self.settings.buttons.d,
+            }
+        )
         self.service = FrameService(
             paths=self.paths,
             storage=self.storage,
@@ -90,6 +103,7 @@ class Frame:
             worker=self.worker,
             settings=self.settings,
             identity=self.identity,
+            led=self.led,
         )
         self._show_ready = show_ready
 
@@ -134,7 +148,40 @@ class Frame:
             len(self.library.photos()),
         )
         await self._draw_startup_screen()
+        self._buttons_task = asyncio.create_task(self._watch_buttons(), name="buttons")
         return server
+
+    async def _watch_buttons(self) -> None:
+        """Turn button presses into the actions the mapping asks for."""
+        async for name in self.buttons.events():
+            action = self.decoder.feed(name, time.monotonic())
+            if action is None:
+                continue
+            logger.info("button %s -> %s", name.upper(), action)
+            try:
+                await self._run_action(action)
+            except Exception:
+                logger.exception("action %s failed", action)
+
+    async def _run_action(self, action: str) -> None:
+        if action == "next":
+            await self.service.step(1)
+        elif action == "previous":
+            await self.service.step(-1)
+        elif action == "info":
+            current = self.library.current()
+            await self.service.screen(
+                "info",
+                title=self.settings.frame.name or self.identity.hostname,
+                lines=[
+                    f"{self.identity.hostname}.local",
+                    f"{len(self.library.photos())} photos",
+                    f"showing: {current.title if current else 'nothing'}",
+                    f"version {__version__}",
+                ],
+            )
+        elif action == "power_off":
+            await self.service.request_power_off()
 
     async def _draw_startup_screen(self) -> None:
         """Draw something, but never let a panel fault stop the daemon.
@@ -171,6 +218,12 @@ class Frame:
             await self.service.show_current()
 
     async def stop(self) -> None:
+        self.buttons.stop()
+        if getattr(self, "_buttons_task", None) is not None:
+            self._buttons_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._buttons_task
+        self.led.close()
         await self.worker.stop()
         self.display.close()
         self.storage.close()

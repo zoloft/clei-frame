@@ -50,3 +50,11 @@ send_sysup = false
 [api]
 # Port for HTTP on the local network.
 port = 8080
+
+[buttons]
+# What each Inky button does: next, previous, info, power_off or none.
+# Button C is GPIO25 on the 13.3-inch panel.
+a = "next"
+b = "previous"
+c = "info"
+d = "power_off"

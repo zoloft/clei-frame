@@ -3,8 +3,8 @@
 | | |
 | --- | --- |
 | Last updated | 2026-11-19 |
-| Current position | M2 mostly built: package, pipeline, library, control socket and CLI work on the frame. Blocked on O14 for battery operation. |
-| Next task | The BUSY reroute (O14, `validation/reroute-busy.md`); software side is ready |
+| Current position | M2 complete except the hardware-dependent measurements and checklist. M4 (HTTP API) is next; O14 and the reroute are parked. |
+| Next task | M4-01 (the HTTP contract); the reroute is parked with the hardware |
 | Blocked on | Nothing |
 
 Keep this table current: it is the first thing read when work resumes.
@@ -359,10 +359,12 @@ Everything here works without a network. Control is through the CLI over SSH.
   merges repeated button presses, reports progress.
 - [x] **M2-11** Library service: add, list, delete, reorder, current, next,
   previous (wrapping), show.
-- [ ] **M2-12** Inky buttons and LED in the daemon: edge events, debounce
-  (T19), mapping from settings (default per O9), LED patterns for booting and
-  busy. The lines and the debounce timing are already validated by
-  `tools/lab/buttons_watch.py`; what is missing is the backend side.
+- [x] **M2-12** Inky buttons and LED in the daemon: a thread reads edges,
+  `domain/buttons.py` debounces and maps them, and the app runs the action
+  (next, previous, info, power off). The LED is lit while the panel refreshes.
+  Mapping is a setting, defaulting to O9's proposal. Power off refuses to act
+  while SYS_UP is disabled, and says so on the panel, because halting without
+  a power cut leaves a powered, unreachable Pi.
 - [x] **M2-13** Application skeleton serving only the local control socket,
   and `clei-framectl` as its client: `status`, `photo add|list|rm|show|next|prev`,
   `screen ready|setup|info`, `display test-pattern`. M4 later adds the network

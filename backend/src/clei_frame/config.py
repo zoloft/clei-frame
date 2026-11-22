@@ -65,6 +65,18 @@ class PowerSettings(BaseModel):
     )
 
 
+ButtonAction = Literal["next", "previous", "info", "power_off", "none"]
+
+
+class ButtonSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    a: ButtonAction = Field("next", description="top button")
+    b: ButtonAction = Field("previous")
+    c: ButtonAction = Field("info", description="GPIO25 on the 13.3-inch panel")
+    d: ButtonAction = Field("power_off", description="bottom button")
+
+
 class ApiSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -78,6 +90,7 @@ class Settings(BaseModel):
     display: DisplaySettings = Field(default_factory=DisplaySettings)
     power: PowerSettings = Field(default_factory=PowerSettings)
     api: ApiSettings = Field(default_factory=ApiSettings)
+    buttons: ButtonSettings = Field(default_factory=ButtonSettings)
 
 
 def expand(overrides: Mapping[str, Any]) -> dict[str, Any]:
