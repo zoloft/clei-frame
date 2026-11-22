@@ -1,0 +1,805 @@
+openapi: 3.1.0
+info:
+  title: Clei Frame API
+  version: "1.0.0"
+  description: |
+    The contract between a Clei Frame and anything that talks to it. It is the
+    single source of truth (decision T2): the server's contract tests, the Bruno
+    collection and the companion app's client are all checked against this file.
+
+    The same API is reachable over two transports. HTTP on the local network is
+    the primary one; Bluetooth Low Energy carries the same requests and
+    responses over a framed tunnel when the frame cannot be reached on the LAN
+    (decision T7). Nothing in this document is HTTP-specific except the framing.
+
+    Rules that hold for every endpoint:
+
+    - `GET /v1/info` and `POST /v1/pairing` are the only unauthenticated calls.
+    - Everything else needs `Authorization: Bearer <token>` from pairing.
+    - Errors are RFC 9457 problem details (`application/problem+json`).
+    - Work that takes longer than a moment returns `202` and a job id.
+    - Within `/v1`, changes are additive only: fields may be added, never
+      removed or retyped.
+servers:
+  - url: http://{host}:{port}
+    variables:
+      host:
+        default: eink-00000000.local
+      port:
+        default: "8080"
+tags:
+  - name: identity
+  - name: pairing
+  - name: photos
+  - name: display
+  - name: settings
+  - name: power
+  - name: network
+  - name: diagnostics
+security:
+  - bearer: []
+paths:
+  /v1/info:
+    get:
+      tags: [identity]
+      summary: What this frame is
+      description: |
+        The only endpoint the app may call before pairing, so it must not
+        reveal anything a passer-by could not learn from the panel.
+      security: []
+      responses:
+        "200":
+          description: Identity of the frame
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Info"
+  /v1/pairing:
+    post:
+      tags: [pairing]
+      summary: Exchange the setup code for a token
+      description: |
+        The code is shown on the panel. Attempts are rate limited; repeated
+        failures close the pairing window until a button is pressed again.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PairingRequest"
+      responses:
+        "200":
+          description: Paired
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PairingResult"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+  /v1/clients:
+    get:
+      tags: [pairing]
+      summary: Devices that may talk to this frame
+      responses:
+        "200":
+          description: Paired clients
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  clients:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Client"
+  /v1/clients/{client_id}:
+    delete:
+      tags: [pairing]
+      summary: Revoke a client
+      parameters:
+        - $ref: "#/components/parameters/ClientId"
+      responses:
+        "204":
+          description: Revoked
+        "404":
+          $ref: "#/components/responses/Problem"
+  /v1/status:
+    get:
+      tags: [identity]
+      summary: What the frame is doing right now
+      responses:
+        "200":
+          description: Current state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+  /v1/photos:
+    get:
+      tags: [photos]
+      summary: The library, in display order
+      responses:
+        "200":
+          description: Photos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  photos:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Photo"
+    post:
+      tags: [photos]
+      summary: Add a photo
+      description: |
+        The body is the image itself, not multipart: the same bytes are sent
+        over Bluetooth, and a raw body avoids a second framing layer. The
+        pipeline decodes, fits, dithers and thumbnails the image once, here.
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+      parameters:
+        - name: X-Clei-Title
+          in: header
+          description: Title shown in the app; defaults to the file name
+          schema:
+            type: string
+            maxLength: 120
+      responses:
+        "201":
+          description: Stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  photo:
+                    $ref: "#/components/schemas/Photo"
+                  created:
+                    type: boolean
+                    description: false when the same image was already in the library
+        "400":
+          $ref: "#/components/responses/Problem"
+        "413":
+          $ref: "#/components/responses/Problem"
+  /v1/photos/order:
+    put:
+      tags: [photos]
+      summary: Reorder the library
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "204":
+          description: Reordered
+        "400":
+          $ref: "#/components/responses/Problem"
+  /v1/photos/{photo_id}:
+    get:
+      tags: [photos]
+      summary: One photo's metadata
+      parameters:
+        - $ref: "#/components/parameters/PhotoId"
+      responses:
+        "200":
+          description: Photo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Photo"
+        "404":
+          $ref: "#/components/responses/Problem"
+    patch:
+      tags: [photos]
+      summary: Rename a photo
+      parameters:
+        - $ref: "#/components/parameters/PhotoId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  maxLength: 120
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Photo"
+    delete:
+      tags: [photos]
+      summary: Remove a photo
+      parameters:
+        - $ref: "#/components/parameters/PhotoId"
+      responses:
+        "204":
+          description: Removed
+        "404":
+          $ref: "#/components/responses/Problem"
+  /v1/photos/{photo_id}/thumbnail:
+    get:
+      tags: [photos]
+      summary: Small colour preview, for the app's library list
+      parameters:
+        - $ref: "#/components/parameters/PhotoId"
+      responses:
+        "200":
+          description: PNG thumbnail
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "404":
+          $ref: "#/components/responses/Problem"
+  /v1/photos/{photo_id}/preview:
+    get:
+      tags: [photos]
+      summary: Exactly what the panel draws, dithered and palettised
+      parameters:
+        - $ref: "#/components/parameters/PhotoId"
+      responses:
+        "200":
+          description: PNG at panel resolution
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+  /v1/display:
+    get:
+      tags: [display]
+      summary: What is on the panel
+      responses:
+        "200":
+          description: Current display state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  size:
+                    type: array
+                    items:
+                      type: integer
+                    minItems: 2
+                    maxItems: 2
+                  busy:
+                    type: boolean
+                  current:
+                    oneOf:
+                      - $ref: "#/components/schemas/Photo"
+                      - type: "null"
+  /v1/display/show:
+    post:
+      tags: [display]
+      summary: Show a photo now
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [photo_id]
+              properties:
+                photo_id:
+                  type: string
+      responses:
+        "202":
+          description: Refresh queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /v1/display/next:
+    post:
+      tags: [display]
+      summary: Next photo
+      responses:
+        "202":
+          description: Refresh queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+  /v1/display/previous:
+    post:
+      tags: [display]
+      summary: Previous photo
+      responses:
+        "202":
+          description: Refresh queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+  /v1/settings:
+    get:
+      tags: [settings]
+      summary: Effective settings
+      description: |
+        The merged view: built-in defaults, then `/etc/clei-frame/config.toml`,
+        then values changed through the API (decision T14).
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+    patch:
+      tags: [settings]
+      summary: Change settings
+      description: |
+        Flat dotted keys, so one change does not rewrite a section:
+        `{"display.speed": "medium"}`. Rejects unknown keys and out-of-range
+        values rather than silently ignoring them.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              example:
+                display.speed: medium
+                power.idle_seconds: 300
+      responses:
+        "200":
+          description: Settings after the change
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+        "422":
+          $ref: "#/components/responses/Problem"
+  /v1/power/off:
+    post:
+      tags: [power]
+      summary: Shut the frame down
+      description: |
+        Refused with `409` when the frame cannot cut its own power (no Witty Pi,
+        or `send_sysup` disabled), because halting would leave a powered,
+        unreachable Pi.
+      responses:
+        "202":
+          description: Shutdown started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  shutting_down:
+                    type: boolean
+        "409":
+          $ref: "#/components/responses/Problem"
+  /v1/power/keep-awake:
+    post:
+      tags: [power]
+      summary: Hold the frame awake for a while
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [seconds]
+              properties:
+                seconds:
+                  type: integer
+                  minimum: 1
+                  maximum: 86400
+      responses:
+        "200":
+          description: The lease is held
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  until:
+                    type: string
+                    format: date-time
+  /v1/wifi:
+    get:
+      tags: [network]
+      summary: Current Wi-Fi
+      responses:
+        "200":
+          description: Connection state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WifiState"
+    put:
+      tags: [network]
+      summary: Join a network
+      description: |
+        The passphrase is encrypted to the key the app learned during pairing;
+        it never travels in clear text. If the frame cannot reach the network
+        after a timeout it rolls back to the previous configuration, so a typo
+        cannot strand the frame.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WifiConfig"
+      responses:
+        "202":
+          description: Applying; poll `/v1/wifi`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+  /v1/wifi/networks:
+    get:
+      tags: [network]
+      summary: Visible networks
+      responses:
+        "200":
+          description: Scan results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  networks:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WifiNetwork"
+  /v1/time:
+    put:
+      tags: [diagnostics]
+      summary: Set the clock
+      description: For a frame that has no network and therefore no NTP.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [unix_time]
+              properties:
+                unix_time:
+                  type: integer
+      responses:
+        "204":
+          description: Clock set
+  /v1/logs:
+    get:
+      tags: [diagnostics]
+      summary: Recent log lines
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        "200":
+          description: Log lines, oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lines:
+                    type: array
+                    items:
+                      type: string
+  /v1/jobs/{job_id}:
+    get:
+      tags: [diagnostics]
+      summary: Progress of a queued job
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "404":
+          $ref: "#/components/responses/Problem"
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: Token issued by `POST /v1/pairing`.
+  parameters:
+    PhotoId:
+      name: photo_id
+      in: path
+      required: true
+      schema:
+        type: string
+    ClientId:
+      name: client_id
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    Problem:
+      description: An error, as RFC 9457 problem details
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Problem:
+      type: object
+      required: [title, status]
+      properties:
+        type:
+          type: string
+          description: A URI identifying the kind of problem
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+    Info:
+      type: object
+      required: [device_id, short_id, hostname, version, api_version, paired]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        short_id:
+          type: string
+          description: First eight hex digits of the device id
+        hostname:
+          type: string
+        name:
+          type: string
+        version:
+          type: string
+          description: Package version
+        api_version:
+          type: integer
+          enum: [1]
+        paired:
+          type: boolean
+        pairing_open:
+          type: boolean
+          description: Whether a setup code is currently shown on the panel
+    PairingRequest:
+      type: object
+      required: [code, client_name]
+      properties:
+        code:
+          type: string
+          description: The code shown on the panel
+        client_name:
+          type: string
+          maxLength: 80
+    PairingResult:
+      type: object
+      required: [token, client_id]
+      properties:
+        token:
+          type: string
+          description: Bearer token, shown once
+        client_id:
+          type: string
+        key:
+          type: string
+          description: Base64 key for encrypting secrets in transit
+    Client:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        last_seen_at:
+          type: string
+          format: date-time
+    Photo:
+      type: object
+      required: [id, title, width, height, bytes, added_at]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        width:
+          type: integer
+        height:
+          type: integer
+        bytes:
+          type: integer
+        added_at:
+          type: string
+          format: date-time
+    Status:
+      type: object
+      properties:
+        state:
+          type: string
+          enum: [booting, ready, awake, shutting_down]
+        display:
+          type: object
+          properties:
+            current:
+              oneOf:
+                - $ref: "#/components/schemas/Photo"
+                - type: "null"
+            busy:
+              type: boolean
+        photos:
+          type: object
+          properties:
+            count:
+              type: integer
+            bytes:
+              type: integer
+        power:
+          type: object
+          properties:
+            input_voltage:
+              type: number
+            battery_percent:
+              oneOf:
+                - type: integer
+                - type: "null"
+            can_power_off:
+              type: boolean
+        wifi:
+          $ref: "#/components/schemas/WifiState"
+        idle_seconds_left:
+          oneOf:
+            - type: integer
+            - type: "null"
+    Settings:
+      type: object
+      properties:
+        frame:
+          type: object
+          properties:
+            name:
+              type: string
+        display:
+          type: object
+          properties:
+            speed:
+              type: string
+              enum: [normal, medium, fast]
+            screen_speed:
+              type: string
+              enum: [normal, medium, fast]
+            fit:
+              type: string
+              enum: [cover, contain]
+            tone:
+              type: number
+              minimum: 0
+              maximum: 1
+            busy_pin:
+              type: integer
+        power:
+          type: object
+          properties:
+            idle_seconds:
+              type: integer
+            manage_power:
+              type: boolean
+            low_voltage:
+              type: number
+            send_sysup:
+              type: boolean
+        buttons:
+          type: object
+          properties:
+            a:
+              $ref: "#/components/schemas/ButtonAction"
+            b:
+              $ref: "#/components/schemas/ButtonAction"
+            c:
+              $ref: "#/components/schemas/ButtonAction"
+            d:
+              $ref: "#/components/schemas/ButtonAction"
+        api:
+          type: object
+          properties:
+            port:
+              type: integer
+    ButtonAction:
+      type: string
+      enum: [next, previous, info, power_off, none]
+    WifiState:
+      type: object
+      properties:
+        connected:
+          type: boolean
+        ssid:
+          type: string
+        address:
+          type: string
+        signal:
+          type: integer
+    WifiNetwork:
+      type: object
+      required: [ssid]
+      properties:
+        ssid:
+          type: string
+        signal:
+          type: integer
+        secured:
+          type: boolean
+    WifiConfig:
+      type: object
+      required: [ssid, password]
+      properties:
+        ssid:
+          type: string
+        password:
+          type: string
+          description: Base64 ciphertext, encrypted for this frame
+        country:
+          type: string
+    Job:
+      type: object
+      required: [id, state]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+        state:
+          type: string
+          enum: [queued, running, done, failed]
+        progress:
+          type: number
+          minimum: 0
+          maximum: 1
+        error:
+          type: string
