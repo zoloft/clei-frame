@@ -3,8 +3,8 @@
 | | |
 | --- | --- |
 | Last updated | 2026-11-19 |
-| Current position | M2 complete except the hardware-dependent measurements and checklist. M4 (HTTP API) is next; O14 and the reroute are parked. |
-| Next task | M4-01 (the HTTP contract); the reroute is parked with the hardware |
+| Current position | HTTP API, pairing and tokens are working and tested. mDNS, hostname and Wi-Fi are next; O14 is parked. |
+| Next task | M4-10 (mDNS) and the Wi-Fi backends; the reroute is parked with the hardware |
 | Blocked on | Nothing |
 
 Keep this table current: it is the first thing read when work resumes.
@@ -128,13 +128,15 @@ clei-frame/
 │   ├── src/clei_frame/
 │   │   ├── app.py             composition root and staged start-up
 │   │   ├── cli.py             clei-framectl
-│   │   ├── config.py  identity.py
-│   │   ├── domain/            pure logic, no I/O: library, lifecycle, pairing
+│   │   ├── api.py             Starlette routes, built from api/openapi.yaml
+│   │   ├── control.py         the application object every transport calls
+│   │   ├── http_auth.py       pairing window and token store
+│   │   ├── config.py  identity.py  paths.py  storage.py  logbuffer.py
+│   │   ├── domain/            pure logic: library, jobs, buttons, lifecycle
 │   │   ├── imaging/           pipeline, palette, screens
 │   │   ├── hw/                display, wittypi, buttons, led (+ simulators)
-│   │   ├── net/               wifi backends, mdns, hostname
-│   │   ├── http/              Starlette app, routes, auth, schemas
-│   │   └── ble/               GATT server, framing, tunnel
+│   │   ├── net/               wifi backends, mdns, hostname (M4-10 onwards)
+│   │   └── ble/               GATT server, framing, tunnel (M5)
 │   ├── tests/                 unit, contract, hil
 │   └── debian/                packaging
 ├── image/                     DietPi image builder
@@ -430,23 +432,28 @@ be held awake for development.
 
 #### M4. HTTP API, discovery, pairing, Wi-Fi (gate G2)
 
-- [ ] **M4-01** Write `api/openapi.yaml` version 1: the endpoints in 4.3, the
-  error model, and the compatibility rule (additive changes only within
-  `/v1`).
-- [ ] **M4-02** `brain/security.md`: threat model, pairing protocol, token
-  storage, encryption of secrets, and a recommendation on O6. User reviews.
-- [ ] **M4-03** Network listener: port from settings (default 8080), request
-  log, body size limits, upload streamed to disk, error handlers, activity
-  feeding the idle timer.
+- [x] **M4-01** Write `api/openapi.yaml` version 1: 22 paths, the error model,
+  and the compatibility rule (additive changes only within `/v1`). Its
+  invariants are asserted in `tests/test_openapi.py`.
+- [x] **M4-02** `brain/security.md`: threat model, pairing protocol, token
+  storage, secret encryption, and a written position on O6 (plain HTTP in v1,
+  with the reasons and the upgrade path).
+- [x] **M4-03** Network listener: port from settings, 40 MB body limit, uploads
+  written to a temp file, problem-detail error handlers, access log off (the
+  ring buffer and the journal are enough). Activity feeding the idle timer
+  waits for M3-03.
 - [ ] **M4-04** Contract tests: each route's responses validated against the
   spec; spec lint in CI.
-- [ ] **M4-05** Routes: info, status, settings.
-- [ ] **M4-06** Routes: photos and jobs.
-- [ ] **M4-07** Routes: display.
-- [ ] **M4-08** Routes: power, logs, clock.
-- [ ] **M4-09** Pairing: pairing window, code and QR on the panel, token
-  issue, client list and revoke, authentication on every other route, attempt
-  limiting.
+- [x] **M4-05** Routes: info, status, settings (with wiring keys refused).
+- [x] **M4-06** Routes: photos — list, upload as a raw body, rename, delete,
+  reorder, thumbnail and preview. Jobs are reported inline for now; a job
+  endpoint arrives with the upload-progress work.
+- [x] **M4-07** Routes: display — current, show, next, previous.
+- [x] **M4-08** Routes: power off (refusing with 409 when it cannot cut power),
+  keep-awake leases, logs. The clock route is still open.
+- [x] **M4-09** Pairing: window with a five-minute life and five attempts, code
+  and QR on the panel, token issued once and stored hashed, client list and
+  revoke, bearer auth on everything else.
 - [ ] **M4-10** mDNS: `_clei-frame._tcp` with TXT records for ID, API version,
   package version, name and paired state; address record for
   `<hostname>.local`; re-announce when the address or name changes.

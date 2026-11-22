@@ -43,6 +43,10 @@ class Library:
 
     # -- reading -----------------------------------------------------------
 
+    def configure(self, *, tone: float, fit: str) -> None:
+        """Apply new render settings; existing renders are left as they are."""
+        self._settings = LibrarySettings(size=self._settings.size, tone=tone, fit=fit)
+
     def photos(self) -> list[Photo]:
         return self._storage.photos()
 

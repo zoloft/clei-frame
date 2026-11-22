@@ -1,0 +1,305 @@
+"""The HTTP API, driven the way the app will drive it.
+
+These are contract tests in the sense that matters: they assert the shapes the
+OpenAPI document promises, including the two rules that are easy to break by
+accident — everything but `/v1/info` and `/v1/pairing` requires a token, and
+errors are problem details.
+
+`httpx.ASGITransport` is used instead of Starlette's `TestClient` on purpose:
+the service and its panel worker live on the test's event loop, and TestClient
+would run the app on a second loop, which deadlocks the worker queue.
+"""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+
+import httpx
+import pytest
+import pytest_asyncio
+from PIL import Image
+
+from clei_frame.api import Api
+from clei_frame.config import Settings
+from clei_frame.control import FrameService
+from clei_frame.domain.jobs import Worker
+from clei_frame.domain.library import Library, LibrarySettings
+from clei_frame.http_auth import PairingWindow, TokenStore
+from clei_frame.hw.display import SimulatorDisplay
+from clei_frame.identity import Identity
+from clei_frame.paths import Paths
+from clei_frame.storage import Storage
+
+
+@pytest_asyncio.fixture
+async def api(tmp_path: Path):
+    paths = Paths(root=tmp_path)
+    paths.create_directories()
+    storage = Storage(paths.database)
+    display = SimulatorDisplay(tmp_path / "frames")
+    worker = Worker()
+    await worker.start()
+
+    service = FrameService(
+        paths=paths,
+        storage=storage,
+        library=Library(storage, paths, LibrarySettings(size=display.size, tone=0.5, fit="cover")),
+        display=display,
+        worker=worker,
+        settings=Settings(),
+        identity=Identity.from_uuid("1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d"),
+    )
+    pairing = PairingWindow()
+    tokens = TokenStore(storage)
+    application = Api(service, tokens, pairing).starlette()
+
+    transport = httpx.ASGITransport(app=application)
+    async with httpx.AsyncClient(transport=transport, base_url="http://frame") as client:
+        yield client, service, pairing, tokens
+
+    await worker.stop()
+    storage.close()
+
+
+def photo_bytes(colour: tuple[int, int, int] = (200, 60, 40)) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (900, 700), colour).save(buffer, format="JPEG")
+    return buffer.getvalue()
+
+
+async def pair(client: httpx.AsyncClient, pairing: PairingWindow) -> str:
+    response = await client.post(
+        "/v1/pairing", json={"code": pairing.code, "client_name": "pytest"}
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["token"]
+
+
+async def authed(client: httpx.AsyncClient, pairing: PairingWindow) -> dict[str, str]:
+    return {"Authorization": f"Bearer {await pair(client, pairing)}"}
+
+
+@pytest.mark.asyncio
+async def test_info_is_open_and_says_pairing_is_available(api) -> None:
+    client, _service, _pairing, _tokens = api
+    response = await client.get("/v1/info")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["short_id"] == "1a2b3c4d"
+    assert body["api_version"] == 1
+    assert body["paired"] is False
+    assert body["pairing_open"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("get", "/v1/status"),
+        ("get", "/v1/photos"),
+        ("get", "/v1/settings"),
+        ("get", "/v1/display"),
+        ("post", "/v1/display/next"),
+        ("get", "/v1/logs"),
+    ],
+)
+async def test_everything_personal_needs_a_token(api, method: str, path: str) -> None:
+    client, *_ = api
+    response = await getattr(client, method)(path)
+
+    assert response.status_code == 401
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["title"] == "Not paired"
+
+
+@pytest.mark.asyncio
+async def test_a_bogus_token_is_refused(api) -> None:
+    client, *_ = api
+    response = await client.get("/v1/status", headers={"Authorization": "Bearer nope"})
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_wrong_code_does_not_pair(api) -> None:
+    client, _service, pairing, tokens = api
+    wrong = "000000" if pairing.code != "000000" else "111111"
+
+    response = await client.post("/v1/pairing", json={"code": wrong, "client_name": "x"})
+
+    assert response.status_code == 403
+    assert tokens.any_paired() is False
+
+
+@pytest.mark.asyncio
+async def test_pairing_issues_a_working_token_and_closes_the_window(api) -> None:
+    client, _service, pairing, tokens = api
+
+    token = await pair(client, pairing)
+
+    assert tokens.any_paired() is True
+    assert pairing.is_open() is False, "a used window must not accept another code"
+    assert (
+        await client.get("/v1/status", headers={"Authorization": f"Bearer {token}"})
+    ).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_the_window_closes_after_repeated_failures(api) -> None:
+    client, _service, pairing, _tokens = api
+    wrong = "000000" if pairing.code != "000000" else "111111"
+
+    for _ in range(pairing.max_attempts):
+        await client.post("/v1/pairing", json={"code": wrong, "client_name": "x"})
+
+    assert pairing.is_open() is False
+    response = await client.post("/v1/pairing", json={"code": pairing.code, "client_name": "late"})
+    assert response.status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_a_token_can_be_revoked(api) -> None:
+    client, _service, pairing, _tokens = api
+    auth = await authed(client, pairing)
+
+    clients = (await client.get("/v1/clients", headers=auth)).json()["clients"]
+    assert len(clients) == 1
+
+    assert (await client.delete(f"/v1/clients/{clients[0]['id']}", headers=auth)).status_code == 204
+    assert (await client.get("/v1/status", headers=auth)).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_uploading_a_photo_stores_it_and_shows_it(api) -> None:
+    client, service, pairing, _tokens = api
+    auth = await authed(client, pairing)
+
+    response = await client.post(
+        "/v1/photos",
+        content=photo_bytes(),
+        headers={**auth, "Content-Type": "image/jpeg", "X-Clei-Title": "Sunset"},
+    )
+
+    assert response.status_code == 201, response.text
+    photo = response.json()["photo"]
+    assert photo["title"] == "Sunset"
+    assert photo["width"] == 1600
+
+    listing = (await client.get("/v1/photos", headers=auth)).json()["photos"]
+    assert [entry["id"] for entry in listing] == [photo["id"]]
+    assert (await client.get("/v1/status", headers=auth)).json()["photos"]["count"] == 1
+    assert service.display.last_frame is not None, "the first photo should be drawn"
+
+    preview = await client.get(f"/v1/photos/{photo['id']}/preview", headers=auth)
+    assert preview.status_code == 200
+    assert preview.headers["content-type"] == "image/png"
+    assert preview.content.startswith(b"\x89PNG")
+
+    assert (
+        await client.get(f"/v1/photos/{photo['id']}/thumbnail", headers=auth)
+    ).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_duplicate_uploads_are_not_errors(api) -> None:
+    client, _service, pairing, _tokens = api
+    auth = await authed(client, pairing)
+    payload = photo_bytes()
+
+    first = await client.post(
+        "/v1/photos", content=payload, headers={**auth, "Content-Type": "image/jpeg"}
+    )
+    second = await client.post(
+        "/v1/photos", content=payload, headers={**auth, "Content-Type": "image/jpeg"}
+    )
+
+    assert first.json()["created"] is True
+    assert second.json()["created"] is False
+    assert first.json()["photo"]["id"] == second.json()["photo"]["id"]
+
+
+@pytest.mark.asyncio
+async def test_rename_and_delete(api) -> None:
+    client, _service, pairing, _tokens = api
+    auth = await authed(client, pairing)
+    photo = (
+        await client.post(
+            "/v1/photos", content=photo_bytes(), headers={**auth, "Content-Type": "image/jpeg"}
+        )
+    ).json()["photo"]
+
+    renamed = await client.patch(
+        f"/v1/photos/{photo['id']}", json={"title": "Renamed"}, headers=auth
+    )
+    assert renamed.json()["title"] == "Renamed"
+
+    assert (await client.delete(f"/v1/photos/{photo['id']}", headers=auth)).status_code == 204
+    assert (await client.get(f"/v1/photos/{photo['id']}", headers=auth)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_settings_can_be_read_and_changed(api) -> None:
+    client, _service, pairing, _tokens = api
+    auth = await authed(client, pairing)
+
+    current = (await client.get("/v1/settings", headers=auth)).json()
+    assert current["display"]["speed"] == "normal"
+
+    updated = await client.patch("/v1/settings", json={"display.speed": "medium"}, headers=auth)
+    assert updated.status_code == 200
+    assert updated.json()["display"]["speed"] == "medium"
+
+
+@pytest.mark.asyncio
+async def test_invalid_settings_are_refused_without_being_stored(api) -> None:
+    client, _service, pairing, _tokens = api
+    auth = await authed(client, pairing)
+
+    response = await client.patch("/v1/settings", json={"display.speed": "warp"}, headers=auth)
+    assert response.status_code == 422
+    assert (await client.get("/v1/settings", headers=auth)).json()["display"]["speed"] == "normal"
+
+
+@pytest.mark.asyncio
+async def test_wiring_settings_cannot_be_changed_remotely(api) -> None:
+    """busy_pin and send_sysup describe the wiring, not a preference."""
+    client, _service, pairing, _tokens = api
+    auth = await authed(client, pairing)
+
+    for change in ({"display.busy_pin": 23}, {"power.send_sysup": True}):
+        response = await client.patch("/v1/settings", json=change, headers=auth)
+        assert response.status_code == 422, change
+
+
+@pytest.mark.asyncio
+async def test_power_off_says_no_when_it_cannot_cut_power(api) -> None:
+    client, _service, pairing, _tokens = api
+    auth = await authed(client, pairing)
+
+    response = await client.post("/v1/power/off", headers=auth)
+
+    assert response.status_code == 409
+    assert "Cannot power off" in response.json()["title"]
+
+
+@pytest.mark.asyncio
+async def test_keep_awake_returns_a_deadline(api) -> None:
+    client, _service, pairing, _tokens = api
+    auth = await authed(client, pairing)
+
+    response = await client.post("/v1/power/keep-awake", json={"seconds": 60}, headers=auth)
+
+    assert response.status_code == 200
+    assert response.json()["until"].endswith("+00:00")
+
+
+@pytest.mark.asyncio
+async def test_unknown_photo_is_a_problem_detail(api) -> None:
+    client, _service, pairing, _tokens = api
+    auth = await authed(client, pairing)
+
+    response = await client.get("/v1/photos/does-not-exist", headers=auth)
+
+    assert response.status_code == 404
+    assert response.json()["status"] == 404

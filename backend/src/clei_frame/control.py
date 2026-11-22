@@ -20,6 +20,7 @@ from typing import Any
 
 from clei_frame import __version__
 from clei_frame.config import Settings
+from clei_frame.config import load as load_settings
 from clei_frame.domain.jobs import Worker
 from clei_frame.domain.library import Library
 from clei_frame.hw.display import Display, DisplayError
@@ -60,6 +61,8 @@ class FrameService:
         self.settings = settings
         self.identity = identity
         self.led = led
+        self.log_buffer: Any = None
+        self.awake_until: float = 0.0
 
     # -- drawing -----------------------------------------------------------
 
@@ -245,6 +248,63 @@ class FrameService:
         finally:
             board.close()
         return result
+
+    # -- what the HTTP API needs -------------------------------------------
+
+    def photo_payload(self, photo_id: str) -> dict[str, Any] | None:
+        photo = self.library.photo(photo_id)
+        return self._photo_dict(photo) if photo else None
+
+    def rename_photo(self, photo_id: str, title: str) -> dict[str, Any] | None:
+        photo = self.storage.update_photo_title(photo_id, title)
+        return self._photo_dict(photo) if photo else None
+
+    def delete_photo_now(self, photo_id: str) -> bool:
+        return self.library.delete(photo_id)
+
+    def reorder_photos(self, photo_ids: list[str]) -> None:
+        self.storage.reorder(photo_ids)
+
+    def update_settings(self, overrides: dict[str, Any]) -> dict[str, Any]:
+        """Apply dotted-key changes, validating before storing anything.
+
+        Wiring facts are refused on purpose: ``power.send_sysup`` and
+        ``display.busy_pin`` describe how the boards are connected, and getting
+        them wrong wedges the panel (O14). They live in the conffile.
+        """
+        protected = {"power.send_sysup", "display.busy_pin"}
+        refused = protected & set(overrides)
+        if refused:
+            raise CommandError(
+                f"{', '.join(sorted(refused))} is a wiring setting; "
+                "edit /etc/clei-frame/config.toml"
+            )
+
+        merged = {**self.storage.settings_overrides(), **overrides}
+        try:
+            candidate = load_settings(self.paths.config_file, merged)
+        except Exception as error:  # pydantic's ValidationError, without importing it here
+            raise CommandError(str(error)) from error
+
+        self.storage.set_settings_overrides(overrides)
+        self.settings = candidate
+        self.library.configure(tone=candidate.display.tone, fit=candidate.display.fit)
+        logger.info("settings changed: %s", ", ".join(sorted(overrides)))
+        return candidate.model_dump()
+
+    def hold_awake(self, seconds: int) -> float:
+        """Keep the frame awake for a while, returning the deadline."""
+        import time as _time
+
+        self.awake_until = _time.time() + max(1, min(seconds, 86400))
+        return self.awake_until
+
+    def log_lines(self, limit: int = 100) -> list[str]:
+        return self.log_buffer.lines(limit) if self.log_buffer is not None else []
+
+    async def clear_pairing_screen(self) -> None:
+        """Put the photo back once pairing is done, so the code is not left up."""
+        await self.show_current()
 
     async def screen(self, kind: str, **fields: Any) -> dict[str, Any]:
         size = self.display.size

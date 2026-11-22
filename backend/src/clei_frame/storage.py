@@ -52,7 +52,25 @@ MIGRATIONS: list[str] = [
         value TEXT
     );
     """,
+    # 2: clients that have paired, with hashed tokens.
+    """
+    CREATE TABLE clients (
+        id           TEXT PRIMARY KEY,
+        name         TEXT NOT NULL,
+        token_hash   TEXT NOT NULL UNIQUE,
+        created_at   REAL NOT NULL,
+        last_seen_at REAL
+    );
+    """,
 ]
+
+
+@dataclass(frozen=True)
+class Client:
+    id: str
+    name: str
+    created_at: float
+    last_seen_at: float | None
 
 
 @dataclass(frozen=True)
@@ -220,6 +238,13 @@ class Storage:
         return Photo(**dict(row)) if row else None
 
     @locked
+    def update_photo_title(self, photo_id: str, title: str) -> Photo | None:
+        with self.transaction() as connection:
+            cursor = connection.execute(
+                "UPDATE photos SET title = ? WHERE id = ?", (title[:120], photo_id)
+            )
+        return self.photo(photo_id) if cursor.rowcount else None
+
     def delete_photo(self, photo_id: str) -> Photo | None:
         photo = self.photo(photo_id)
         if photo is None:
@@ -282,6 +307,45 @@ class Storage:
             "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
             (key, value),
         )
+
+    # -- paired clients ----------------------------------------------------
+
+    def add_client(self, *, name: str, token_hash: str) -> Client:
+        client = Client(id=str(uuid.uuid4()), name=name, created_at=time.time(), last_seen_at=None)
+        with self.transaction() as connection:
+            connection.execute(
+                "INSERT INTO clients (id, name, token_hash, created_at, last_seen_at) "
+                "VALUES (?, ?, ?, ?, NULL)",
+                (client.id, client.name, token_hash, client.created_at),
+            )
+        return client
+
+    def clients(self) -> list[Client]:
+        rows = self._connection.execute(
+            "SELECT id, name, created_at, last_seen_at FROM clients ORDER BY created_at"
+        ).fetchall()
+        return [Client(**dict(row)) for row in rows]
+
+    def client_by_token_hash(self, token_hash: str) -> Client | None:
+        row = self._connection.execute(
+            "SELECT id, name, created_at, last_seen_at FROM clients WHERE token_hash = ?",
+            (token_hash,),
+        ).fetchone()
+        return Client(**dict(row)) if row else None
+
+    def touch_client(self, client_id: str) -> None:
+        with self.transaction() as connection:
+            connection.execute(
+                "UPDATE clients SET last_seen_at = ? WHERE id = ?", (time.time(), client_id)
+            )
+
+    def delete_client(self, client_id: str) -> bool:
+        with self.transaction() as connection:
+            cursor = connection.execute("DELETE FROM clients WHERE id = ?", (client_id,))
+        return cursor.rowcount > 0
+
+    def client_count(self) -> int:
+        return int(self._connection.execute("SELECT COUNT(*) FROM clients").fetchone()[0])
 
     # -- settings overrides ------------------------------------------------
 

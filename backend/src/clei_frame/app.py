@@ -17,12 +17,14 @@ import signal
 import sys
 import time
 
-from clei_frame import __version__
+from clei_frame import __version__, logbuffer
+from clei_frame.api import Api
 from clei_frame.config import load as load_settings
 from clei_frame.control import FrameService, serve
 from clei_frame.domain.buttons import BUTTON_PINS, ButtonDecoder
 from clei_frame.domain.jobs import Worker
 from clei_frame.domain.library import Library, LibrarySettings
+from clei_frame.http_auth import PairingWindow, TokenStore
 from clei_frame.hw.buttons import Led, PanelButtons
 from clei_frame.hw.display import DisplayError, open_display
 from clei_frame.identity import resolve_identity
@@ -95,6 +97,9 @@ class Frame:
                 "d": self.settings.buttons.d,
             }
         )
+        self.log_buffer = logbuffer.install()
+        self.tokens = TokenStore(self.storage)
+        self.pairing = PairingWindow()
         self.service = FrameService(
             paths=self.paths,
             storage=self.storage,
@@ -105,6 +110,8 @@ class Frame:
             identity=self.identity,
             led=self.led,
         )
+        self.service.log_buffer = self.log_buffer
+        self.api = Api(self.service, self.tokens, self.pairing).starlette()
         self._show_ready = show_ready
 
     def _configure_power(self) -> None:
@@ -148,6 +155,23 @@ class Frame:
             len(self.library.photos()),
         )
         await self._draw_startup_screen()
+
+        import uvicorn
+
+        config = uvicorn.Config(
+            self.api,
+            # The app reaches the frame over the LAN; that is the product, and
+            # the control surface is behind a bearer token (brain/security.md).
+            host="0.0.0.0",  # noqa: S104
+            port=self.settings.api.port,
+            log_level="warning",
+            access_log=False,
+            lifespan="off",
+        )
+        self._http = uvicorn.Server(config)
+        self._http_task = asyncio.create_task(self._http.serve(), name="http")
+        logger.info("HTTP API on port %d", self.settings.api.port)
+
         self._buttons_task = asyncio.create_task(self._watch_buttons(), name="buttons")
         return server
 
@@ -198,6 +222,28 @@ class Frame:
         except DisplayError as error:
             logger.error("could not draw the startup screen: %s", error)
 
+    async def _draw_startup_screen(self) -> None:
+        """A frame nobody has paired shows how to pair; otherwise it says hello."""
+        if not self.tokens.any_paired():
+            payload = f"cleiframe://pair?uuid={self.identity.uuid}&code={self.pairing.code}&v=1"
+            try:
+                await self.service.screen("setup", payload=payload, code=self.pairing.code)
+            except DisplayError as error:
+                logger.error("could not draw the pairing screen: %s", error)
+            return
+
+        try:
+            await self.service.screen(
+                "ready",
+                name=self.settings.frame.name or self.identity.hostname,
+                detail="Ready",
+            )
+            await asyncio.sleep(READY_SCREEN_SECONDS)
+            if not self.worker.busy:
+                await self.service.show_current()
+        except DisplayError as error:
+            logger.error("could not draw the startup screen: %s", error)
+
     async def _draw_ready_screen(self) -> None:
         """Show the ready dialogue, leave it up, then go back to the photo.
 
@@ -218,6 +264,10 @@ class Frame:
             await self.service.show_current()
 
     async def stop(self) -> None:
+        if getattr(self, "_http", None) is not None:
+            self._http.should_exit = True
+            with contextlib.suppress(Exception):
+                await self._http_task
         self.buttons.stop()
         if getattr(self, "_buttons_task", None) is not None:
             self._buttons_task.cancel()
