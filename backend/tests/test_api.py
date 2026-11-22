@@ -12,6 +12,7 @@ would run the app on a second loop, which deadlocks the worker queue.
 
 from __future__ import annotations
 
+import base64
 import io
 from pathlib import Path
 
@@ -28,8 +29,34 @@ from clei_frame.domain.library import Library, LibrarySettings
 from clei_frame.http_auth import PairingWindow, TokenStore
 from clei_frame.hw.display import SimulatorDisplay
 from clei_frame.identity import Identity
+from clei_frame.net.secrets import SecretBox, seal
+from clei_frame.net.wifi import WifiNetwork, WifiStatus
 from clei_frame.paths import Paths
 from clei_frame.storage import Storage
+
+
+class FakeWifi:
+    """Records what would have been applied."""
+
+    def __init__(self) -> None:
+        self.applied: list[tuple[str, str, str]] = []
+        self.fail = False
+
+    def status(self):
+        return WifiStatus(connected=True, ssid="home", address="192.168.1.71", signal=64)
+
+    def scan(self):
+        return [
+            WifiNetwork(ssid="home", signal=64, secured=True),
+            WifiNetwork(ssid="cafe", signal=30, secured=False),
+        ]
+
+    def apply(self, ssid: str, password: str, country: str = "") -> None:
+        if self.fail:
+            from clei_frame.net.wifi import WifiError
+
+            raise WifiError("rolled back: network never came up")
+        self.applied.append((ssid, password, country))
 
 
 @pytest_asyncio.fixture
@@ -52,11 +79,13 @@ async def api(tmp_path: Path):
     )
     pairing = PairingWindow()
     tokens = TokenStore(storage)
-    application = Api(service, tokens, pairing).starlette()
+    wifi = FakeWifi()
+    secrets = SecretBox()
+    application = Api(service, tokens, pairing, wifi=wifi, secrets=secrets).starlette()
 
     transport = httpx.ASGITransport(app=application)
     async with httpx.AsyncClient(transport=transport, base_url="http://frame") as client:
-        yield client, service, pairing, tokens
+        yield client, service, pairing, tokens, wifi, secrets
 
     await worker.stop()
     storage.close()
@@ -82,7 +111,7 @@ async def authed(client: httpx.AsyncClient, pairing: PairingWindow) -> dict[str,
 
 @pytest.mark.asyncio
 async def test_info_is_open_and_says_pairing_is_available(api) -> None:
-    client, _service, _pairing, _tokens = api
+    client = api[0]
     response = await client.get("/v1/info")
 
     assert response.status_code == 200
@@ -106,7 +135,7 @@ async def test_info_is_open_and_says_pairing_is_available(api) -> None:
     ],
 )
 async def test_everything_personal_needs_a_token(api, method: str, path: str) -> None:
-    client, *_ = api
+    client = api[0]
     response = await getattr(client, method)(path)
 
     assert response.status_code == 401
@@ -116,14 +145,14 @@ async def test_everything_personal_needs_a_token(api, method: str, path: str) ->
 
 @pytest.mark.asyncio
 async def test_a_bogus_token_is_refused(api) -> None:
-    client, *_ = api
+    client = api[0]
     response = await client.get("/v1/status", headers={"Authorization": "Bearer nope"})
     assert response.status_code == 401
 
 
 @pytest.mark.asyncio
 async def test_wrong_code_does_not_pair(api) -> None:
-    client, _service, pairing, tokens = api
+    client, _s, pairing, tokens = api[0], api[1], api[2], api[3]
     wrong = "000000" if pairing.code != "000000" else "111111"
 
     response = await client.post("/v1/pairing", json={"code": wrong, "client_name": "x"})
@@ -134,7 +163,7 @@ async def test_wrong_code_does_not_pair(api) -> None:
 
 @pytest.mark.asyncio
 async def test_pairing_issues_a_working_token_and_closes_the_window(api) -> None:
-    client, _service, pairing, tokens = api
+    client, _s, pairing, tokens = api[0], api[1], api[2], api[3]
 
     token = await pair(client, pairing)
 
@@ -147,7 +176,7 @@ async def test_pairing_issues_a_working_token_and_closes_the_window(api) -> None
 
 @pytest.mark.asyncio
 async def test_the_window_closes_after_repeated_failures(api) -> None:
-    client, _service, pairing, _tokens = api
+    client, pairing = api[0], api[2]
     wrong = "000000" if pairing.code != "000000" else "111111"
 
     for _ in range(pairing.max_attempts):
@@ -160,7 +189,7 @@ async def test_the_window_closes_after_repeated_failures(api) -> None:
 
 @pytest.mark.asyncio
 async def test_a_token_can_be_revoked(api) -> None:
-    client, _service, pairing, _tokens = api
+    client, pairing = api[0], api[2]
     auth = await authed(client, pairing)
 
     clients = (await client.get("/v1/clients", headers=auth)).json()["clients"]
@@ -172,7 +201,7 @@ async def test_a_token_can_be_revoked(api) -> None:
 
 @pytest.mark.asyncio
 async def test_uploading_a_photo_stores_it_and_shows_it(api) -> None:
-    client, service, pairing, _tokens = api
+    client, service, pairing = api[0], api[1], api[2]
     auth = await authed(client, pairing)
 
     response = await client.post(
@@ -203,7 +232,7 @@ async def test_uploading_a_photo_stores_it_and_shows_it(api) -> None:
 
 @pytest.mark.asyncio
 async def test_duplicate_uploads_are_not_errors(api) -> None:
-    client, _service, pairing, _tokens = api
+    client, pairing = api[0], api[2]
     auth = await authed(client, pairing)
     payload = photo_bytes()
 
@@ -221,7 +250,7 @@ async def test_duplicate_uploads_are_not_errors(api) -> None:
 
 @pytest.mark.asyncio
 async def test_rename_and_delete(api) -> None:
-    client, _service, pairing, _tokens = api
+    client, pairing = api[0], api[2]
     auth = await authed(client, pairing)
     photo = (
         await client.post(
@@ -240,7 +269,7 @@ async def test_rename_and_delete(api) -> None:
 
 @pytest.mark.asyncio
 async def test_settings_can_be_read_and_changed(api) -> None:
-    client, _service, pairing, _tokens = api
+    client, pairing = api[0], api[2]
     auth = await authed(client, pairing)
 
     current = (await client.get("/v1/settings", headers=auth)).json()
@@ -253,7 +282,7 @@ async def test_settings_can_be_read_and_changed(api) -> None:
 
 @pytest.mark.asyncio
 async def test_invalid_settings_are_refused_without_being_stored(api) -> None:
-    client, _service, pairing, _tokens = api
+    client, pairing = api[0], api[2]
     auth = await authed(client, pairing)
 
     response = await client.patch("/v1/settings", json={"display.speed": "warp"}, headers=auth)
@@ -264,7 +293,7 @@ async def test_invalid_settings_are_refused_without_being_stored(api) -> None:
 @pytest.mark.asyncio
 async def test_wiring_settings_cannot_be_changed_remotely(api) -> None:
     """busy_pin and send_sysup describe the wiring, not a preference."""
-    client, _service, pairing, _tokens = api
+    client, pairing = api[0], api[2]
     auth = await authed(client, pairing)
 
     for change in ({"display.busy_pin": 23}, {"power.send_sysup": True}):
@@ -274,7 +303,7 @@ async def test_wiring_settings_cannot_be_changed_remotely(api) -> None:
 
 @pytest.mark.asyncio
 async def test_power_off_says_no_when_it_cannot_cut_power(api) -> None:
-    client, _service, pairing, _tokens = api
+    client, pairing = api[0], api[2]
     auth = await authed(client, pairing)
 
     response = await client.post("/v1/power/off", headers=auth)
@@ -285,7 +314,7 @@ async def test_power_off_says_no_when_it_cannot_cut_power(api) -> None:
 
 @pytest.mark.asyncio
 async def test_keep_awake_returns_a_deadline(api) -> None:
-    client, _service, pairing, _tokens = api
+    client, pairing = api[0], api[2]
     auth = await authed(client, pairing)
 
     response = await client.post("/v1/power/keep-awake", json={"seconds": 60}, headers=auth)
@@ -296,10 +325,96 @@ async def test_keep_awake_returns_a_deadline(api) -> None:
 
 @pytest.mark.asyncio
 async def test_unknown_photo_is_a_problem_detail(api) -> None:
-    client, _service, pairing, _tokens = api
+    client, pairing = api[0], api[2]
     auth = await authed(client, pairing)
 
     response = await client.get("/v1/photos/does-not-exist", headers=auth)
 
     assert response.status_code == 404
     assert response.json()["status"] == 404
+
+
+@pytest.mark.asyncio
+async def test_wifi_status_comes_from_the_backend(api) -> None:
+    client, _service, pairing, _tokens, _wifi, _secrets = api
+    auth = await authed(client, pairing)
+
+    body = (await client.get("/v1/wifi", headers=auth)).json()
+
+    assert body["connected"] is True
+    assert body["ssid"] == "home"
+    assert body["address"] == "192.168.1.71"
+
+
+@pytest.mark.asyncio
+async def test_wifi_scan_lists_networks(api) -> None:
+    client, _service, pairing, _tokens, _wifi, _secrets = api
+    auth = await authed(client, pairing)
+
+    networks = (await client.get("/v1/wifi/networks", headers=auth)).json()["networks"]
+
+    assert [network["ssid"] for network in networks] == ["home", "cafe"]
+    assert networks[1]["secured"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_plaintext_password_is_refused(api) -> None:
+    client, _service, pairing, _tokens, _wifi, _secrets = api
+    auth = await authed(client, pairing)
+
+    response = await client.put(
+        "/v1/wifi", json={"ssid": "home", "password": "hunter2"}, headers=auth
+    )
+
+    assert response.status_code == 400
+    assert "sealed" in response.json()["title"]
+
+
+@pytest.mark.asyncio
+async def test_a_sealed_password_is_opened_and_applied(api) -> None:
+    import asyncio
+
+    client, _service, pairing, _tokens, wifi, secrets = api
+    auth = await authed(client, pairing)
+    key = base64.b64decode(secrets.public_key_b64())
+
+    response = await client.put(
+        "/v1/wifi",
+        json={"ssid": "home", "password": seal(key, "hunter2"), "country": "DE"},
+        headers=auth,
+    )
+
+    assert response.status_code == 202
+    for _ in range(50):
+        if wifi.applied:
+            break
+        await asyncio.sleep(0.02)
+    assert wifi.applied == [("home", "hunter2", "DE")]
+
+
+@pytest.mark.asyncio
+async def test_a_rolled_back_apply_is_reported(api) -> None:
+    import asyncio
+
+    client, _service, pairing, _tokens, wifi, secrets = api
+    auth = await authed(client, pairing)
+    wifi.fail = True
+
+    await client.put(
+        "/v1/wifi",
+        json={"ssid": "nowhere", "password": seal(base64.b64decode(secrets.public_key_b64()), "x")},
+        headers=auth,
+    )
+
+    for _ in range(50):
+        if wifi.applied or api[1] is None:
+            break
+        await asyncio.sleep(0.02)
+    # The failure is visible on the next status read.
+    for _ in range(50):
+        body = (await client.get("/v1/wifi", headers=auth)).json()
+        if body.get("last_result"):
+            break
+        await asyncio.sleep(0.02)
+    assert body["last_result"]["ok"] is False
+    assert "rolled back" in body["last_result"]["detail"]

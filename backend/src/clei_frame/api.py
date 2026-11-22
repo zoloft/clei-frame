@@ -8,6 +8,7 @@ project made deliberately.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import tempfile
 from pathlib import Path
@@ -21,6 +22,8 @@ from starlette.routing import Route
 from clei_frame import __version__
 from clei_frame.control import CommandError, FrameService
 from clei_frame.http_auth import PairingWindow, TokenStore
+from clei_frame.net.secrets import SecretBox, SecretError
+from clei_frame.net.wifi import WifiError
 from clei_frame.storage import Client
 
 logger = logging.getLogger(__name__)
@@ -62,11 +65,17 @@ class Api:
         tokens: TokenStore,
         pairing: PairingWindow,
         on_paired: object | None = None,
+        wifi: object | None = None,
+        secrets: SecretBox | None = None,
     ) -> None:
         self.service = service
         self.tokens = tokens
         self.pairing = pairing
         self.on_paired = on_paired
+        self.wifi_backend = wifi
+        self.secrets = secrets or SecretBox()
+        self.wifi_result: dict[str, Any] = {}
+        self._wifi_task: asyncio.Task | None = None
         self.openapi_path = Path(__file__).resolve().parents[3] / "api" / "openapi.yaml"
 
     # -- helpers -----------------------------------------------------------
@@ -127,7 +136,14 @@ class Api:
         await self.service.clear_pairing_screen()
         if self.on_paired is not None:
             await self.on_paired()
-        return json_result({"token": token, "client_id": client.id})
+        return json_result(
+            {
+                "token": token,
+                "client_id": client.id,
+                # The app seals the Wi-Fi passphrase to this key.
+                "key": self.secrets.public_key_b64(),
+            }
+        )
 
     async def clients(self, request: Request) -> Response:
         self.require(request)
@@ -323,9 +339,76 @@ class Api:
             limit = 100
         return json_result({"lines": self.service.log_lines(max(1, min(limit, 500)))})
 
-    async def not_implemented(self, request: Request) -> Response:
+    async def wifi(self, request: Request) -> Response:
         self.require(request)
-        return problem(501, "Not implemented yet", "Wi-Fi control arrives with M4-12.")
+        if self.wifi_backend is None:
+            return problem(409, "No Wi-Fi backend", "this frame has no Wi-Fi to manage")
+
+        if request.method == "GET":
+            status = self.wifi_backend.status()
+            return json_result(
+                {
+                    "connected": status.connected,
+                    "ssid": status.ssid,
+                    "address": status.address,
+                    "signal": status.signal,
+                    "last_result": self.wifi_result,
+                }
+            )
+
+        try:
+            body = await request.json()
+            ssid = str(body["ssid"]).strip()
+            sealed = str(body["password"])
+            country = str(body.get("country", ""))
+        except (ValueError, KeyError, TypeError):
+            return problem(400, "Malformed request")
+
+        if not ssid:
+            return problem(400, "Missing SSID")
+
+        try:
+            password = self.secrets.open(sealed)
+        except SecretError:
+            return problem(
+                400,
+                "Password is not sealed",
+                "encrypt it to the key from POST /v1/pairing",
+            )
+
+        # Held on the instance: a bare create_task can be garbage collected.
+        self._wifi_task = asyncio.create_task(self._apply_wifi(ssid, password, country))
+        return json_result({"state": "applying", "kind": "wifi"}, status=202)
+
+    async def _apply_wifi(self, ssid: str, password: str, country: str) -> None:
+        """Apply in the background: the interface usually drops mid-request."""
+        if self.wifi_backend is None:
+            return
+        try:
+            await asyncio.to_thread(self.wifi_backend.apply, ssid, password, country)
+        except WifiError as error:
+            logger.warning("Wi-Fi change rolled back: %s", error)
+            self.wifi_result = {"ok": False, "ssid": ssid, "detail": str(error)}
+        except Exception as error:
+            logger.exception("Wi-Fi change failed")
+            self.wifi_result = {"ok": False, "ssid": ssid, "detail": str(error)}
+        else:
+            logger.info("joined Wi-Fi %s", ssid)
+            self.wifi_result = {"ok": True, "ssid": ssid}
+
+    async def wifi_networks(self, request: Request) -> Response:
+        self.require(request)
+        if self.wifi_backend is None:
+            return problem(409, "No Wi-Fi backend", "this frame has no Wi-Fi to manage")
+        networks = await asyncio.to_thread(self.wifi_backend.scan)
+        return json_result(
+            {
+                "networks": [
+                    {"ssid": network.ssid, "signal": network.signal, "secured": network.secured}
+                    for network in networks
+                ]
+            }
+        )
 
     # -- wiring ------------------------------------------------------------
 
@@ -347,8 +430,8 @@ class Api:
             Route("/v1/settings", self.settings, methods=["GET", "PATCH"]),
             Route("/v1/power/off", self.power_off, methods=["POST"]),
             Route("/v1/power/keep-awake", self.keep_awake, methods=["POST"]),
-            Route("/v1/wifi", self.not_implemented, methods=["GET", "PUT"]),
-            Route("/v1/wifi/networks", self.not_implemented, methods=["GET"]),
+            Route("/v1/wifi", self.wifi, methods=["GET", "PUT"]),
+            Route("/v1/wifi/networks", self.wifi_networks, methods=["GET"]),
             Route("/v1/logs", self.logs, methods=["GET"]),
         ]
         app = Starlette(routes=routes)

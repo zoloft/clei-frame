@@ -461,11 +461,13 @@ be held awake for development.
 - [x] **M4-11** Hostname: `eink-<short id>` applied when it differs, written to
   `/etc/hostname` and `/etc/hosts` together, with a validated override in
   settings. DietPi's own record is reported, not rewritten.
-- [ ] **M4-12** Wi-Fi backends (T9): status, scan, set credentials and
-  country. Changes are applied with automatic rollback if the new network
-  does not come up or no client confirms. ifupdown backend, then
-  NetworkManager backend, plus a fake for tests.
-- [ ] **M4-13** Routes: Wi-Fi.
+- [x] **M4-12** Wi-Fi backends (T9): status, scan and apply for ifupdown
+  (DietPi) and NetworkManager, detected at start, with a null backend. An apply
+  keeps the previous configuration and restores it when `ifup` fails, verified
+  by tests. Applying on a real frame is still unproven — that is part of M4-16.
+- [x] **M4-13** Routes: Wi-Fi status, scan and join. The passphrase must arrive
+  sealed to the key from the pairing response (X25519 + HKDF + ChaCha20-Poly1305),
+  so it never crosses the LAN in clear text even though the transport is HTTP.
 - [ ] **M4-14** Simulator mode: `clei-frame --sim` runs the whole daemon on
   the dev machine and in CI.
 - [ ] **M4-15** Bruno collection in `api-tests/`: generated once from the

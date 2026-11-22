@@ -31,6 +31,8 @@ from clei_frame.identity import resolve_identity
 from clei_frame.imaging import screens
 from clei_frame.net import hostname as hostname_module
 from clei_frame.net.mdns import MdnsService, advertisement_for
+from clei_frame.net.secrets import SecretBox
+from clei_frame.net.wifi import detect_backend
 from clei_frame.paths import Paths
 from clei_frame.storage import Storage
 
@@ -114,11 +116,14 @@ class Frame:
         )
         self.service.log_buffer = self.log_buffer
         self.mdns = MdnsService(self.settings.api.port)
+        self.wifi = detect_backend(self.paths.root)
         self.api = Api(
             self.service,
             self.tokens,
             self.pairing,
             on_paired=self._refresh_advertisement,
+            wifi=self.wifi,
+            secrets=SecretBox(),
         ).starlette()
         self._show_ready = show_ready
 
