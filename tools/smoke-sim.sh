@@ -18,6 +18,8 @@ daemon=$!
 sleep 4
 
 sock="$CLEI_FRAME_ROOT/run/clei-frame/api.sock"
+echo "=== http"
+python3 /src/tools/http-smoke.py
 echo "=== status"
 python3 -m clei_frame.cli --socket "$sock" status || true
 
