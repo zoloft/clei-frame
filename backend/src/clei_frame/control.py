@@ -63,6 +63,11 @@ class FrameService:
         self.led = led
         self.log_buffer: Any = None
         self.awake_until: float = 0.0
+        # Set by the composition root; used by the pairing endpoint and the
+        # Bluetooth tunnel, which must behave identically.
+        self.pairing: Any = None
+        self.tokens: Any = None
+        self.on_paired: Any = None
 
     # -- drawing -----------------------------------------------------------
 
@@ -301,6 +306,25 @@ class FrameService:
 
     def log_lines(self, limit: int = 100) -> list[str]:
         return self.log_buffer.lines(limit) if self.log_buffer is not None else []
+
+    async def pair(self, code: str, client_name: str) -> dict[str, Any]:
+        """Exchange a panel code for a token. Shared by HTTP and Bluetooth."""
+        if self.pairing is None or self.tokens is None:
+            raise CommandError("pairing is not available on this frame")
+
+        if not self.pairing.verify(code):
+            if not self.pairing.is_open():
+                raise CommandError("pairing window closed; press a button on the frame")
+            raise CommandError("wrong code")
+
+        token, client = self.tokens.issue(client_name)
+        # The window closes on success, and the code leaves the panel so it
+        # cannot be read off later.
+        self.pairing.closed = True
+        await self.clear_pairing_screen()
+        if self.on_paired is not None:
+            await self.on_paired()
+        return {"token": token, "client_id": client.id}
 
     async def clear_pairing_screen(self) -> None:
         """Put the photo back once pairing is done, so the code is not left up."""

@@ -120,6 +120,10 @@ class Frame:
             led=self.led,
         )
         self.service.log_buffer = self.log_buffer
+        # Pairing lives on the service so HTTP and Bluetooth behave the same.
+        self.service.pairing = self.pairing
+        self.service.tokens = self.tokens
+        self.service.on_paired = self._refresh_advertisement
         self.mdns = MdnsService(self.settings.api.port)
         self.wifi = detect_backend(self.paths.root)
         self.api = Api(

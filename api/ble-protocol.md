@@ -1,0 +1,120 @@
+# Bluetooth Low Energy protocol
+
+The fallback transport, for when the frame cannot be reached on the LAN — a
+frame with no Wi-Fi yet, or a network that blocks clients. The design rule is
+the one from decision T7: **BLE carries the same API as HTTP**, so handlers,
+validation and authentication exist once.
+
+Companion documents: [`openapi.yaml`](openapi.yaml) for the API itself,
+[`../brain/security.md`](../brain/security.md) for the threat model.
+
+## Shape of the link
+
+The frame is a GATT **peripheral**; the app is the central. BlueZ on the frame
+exposes the service through D-Bus, driven by `dbus-fast` (decision T6).
+
+| Role | UUID |
+| --- | --- |
+| Service | `c1e1f0a0-0001-4a00-8000-000000000000` |
+| Request characteristic (write, write-without-response) | `c1e1f0a0-0002-4a00-8000-000000000000` |
+| Response characteristic (notify) | `c1e1f0a0-0003-4a00-8000-000000000000` |
+| Information characteristic (read) | `c1e1f0a0-0004-4a00-8000-000000000000` |
+
+The information characteristic is a small JSON blob, readable before pairing:
+
+```json
+{"id": "<uuid>", "short_id": "1a2b3c4d", "name": "eink-1a2b3c4d", "api": 1, "paired": true}
+```
+
+Advertising carries the local name `eink-<short id>` and the service UUID, so a
+scan can filter without connecting. Advertising stops when the frame shuts down;
+a powered-off frame is invisible, which is correct — pressing the switch wakes
+it and it starts advertising within a few seconds.
+
+## Messages
+
+Every message is one JSON object, framed as a 2-byte little-endian length
+followed by that many bytes of UTF-8 JSON:
+
+```
+frame := length (2 bytes LE) | payload (length bytes)
+```
+
+A frame is split across as many GATT writes as the negotiated MTU requires
+(`mtu - 3` bytes of payload per write), and the receiver accumulates until the
+declared length is satisfied. Messages larger than 8 KiB are refused: the frame
+has 475 MB of RAM and no reason to buffer more.
+
+A request looks like a call to the API:
+
+```json
+{"token": "<bearer>", "command": "photos.list", "args": {}}
+```
+
+and the answer mirrors it:
+
+```json
+{"ok": true, "result": {"photos": []}}
+{"ok": false, "error": "no photo with id ...", "code": "not_found"}
+```
+
+`command` uses the same names the control socket uses — `status`,
+`photos.list`, `photos.add`, `display.next`, `screen`, `power.status` — which
+is why there is one dispatcher rather than two.
+
+## Authentication
+
+`POST /v1/pairing` becomes `{"command": "pair", "args": {...}}`, allowed
+without a token while the pairing window is open. Everything else carries a
+token in the envelope.
+
+BLE's own pairing ("Just Works" on most phones) is **not** relied on for
+authorisation: it has no man-in-the-middle protection, so the code on the panel
+is what authenticates. This is the same reasoning as the HTTP side.
+
+## Large payloads: explicit chunks, not a byte stream
+
+A photo is hundreds of kilobytes and BLE gives a few kilobytes per second on a
+Zero W (its chip has no data length extension). Sending it as one 2 KiB-limit
+stream would mean implementing flow control and resume in the framing layer.
+
+Instead, the tunnel stays a request/response channel and the photo is uploaded
+in numbered chunks:
+
+| Command | Meaning |
+| --- | --- |
+| `upload.begin` | `{"size": n, "sha256": "...", "title": "..."}` → `{"upload_id": "..."}` |
+| `upload.chunk` | `{"upload_id": "...", "offset": n, "data": "<base64>"}` → `{"received": n}` |
+| `upload.commit` | `{"upload_id": "..."}` → the photo, as `POST /v1/photos` returns it |
+| `upload.abort` | `{"upload_id": "..."}` |
+
+Chunks are idempotent by offset: after a dropped connection the app asks
+`{"command": "upload.status", "args": {"upload_id": "..."}}`, which answers how
+many bytes arrived, and resumes from there. No stream state survives a
+disconnect, which is exactly what a flaky radio needs.
+
+The app downsizes to panel resolution before sending — a 1600×1200 JPEG is
+worth sending over this link, a 12-megapixel one is not.
+
+## Limits, measured where it matters
+
+| Thing | Limit | Why |
+| --- | --- | --- |
+| Message size | 8 KiB | bounds memory on the frame |
+| Chunk size | client-chosen, ≤ 180 bytes | fits the default ATT MTU (23) with room to spare |
+| Concurrent uploads | 1 | one panel, one job queue |
+| Idle disconnect | 60 s without traffic | the app reconnects when it has something to say |
+
+Throughput is measured, not assumed: `tools/ble_client.py --benchmark` reports
+it for the frame it is talking to, and the result is recorded in
+`brain/hardware.md`.
+
+## What is deliberately absent
+
+- **No streaming of the display.** The panel is the output; the app gets a
+  thumbnail over the tunnel if it wants one, and that is a normal request.
+- **No OTA updates.** Package upgrades go through apt on the frame, or through
+  the image.
+- **No custom L2CAP channel.** It would be faster, but support across Android
+  and iOS is inconsistent, and the chunked upload already avoids the worst of
+  the framing cost.

@@ -1,0 +1,39 @@
+{
+  "_comment": "Shared framing vectors. The Python backend and the Kotlin app must both reproduce these byte strings exactly; a mismatch is a protocol break, not a style choice. See api/ble-protocol.md.",
+  "vectors": [
+    {
+      "name": "empty object",
+      "message": {},
+      "frame_hex": "02007b7d"
+    },
+    {
+      "name": "status request",
+      "message": {
+        "command": "status",
+        "args": {}
+      },
+      "frame_hex": "1e007b22636f6d6d616e64223a22737461747573222c2261726773223a7b7d7d"
+    },
+    {
+      "name": "paired request",
+      "message": {
+        "token": "abc",
+        "command": "photos.list",
+        "args": {}
+      },
+      "frame_hex": "31007b22746f6b656e223a22616263222c22636f6d6d616e64223a2270686f746f732e6c697374222c2261726773223a7b7d7d"
+    }
+  ],
+  "chunking": {
+    "_comment": "A 202-byte frame with MTU 23 splits into ceil(202 / 20) = 11 writes of at most 20 bytes.",
+    "frame_length": 202,
+    "mtu": 23,
+    "writes": 11,
+    "bytes_per_write": 20
+  },
+  "limits": {
+    "max_message_bytes": 8192,
+    "max_chunk_bytes": 512,
+    "default_mtu": 23
+  }
+}
