@@ -55,6 +55,19 @@ class Link:
         for message in self._reassembler.feed(bytes(data)):
             self._pending.put_nowait(message)
 
+    async def write(self, message: dict, *, response: bool = True) -> None:
+        """Send one message without waiting for its answer."""
+        frame = framing.encode(message)
+        for piece in framing.split(frame, self._mtu):
+            await self._client.write_gatt_char(REQUEST_UUID, piece, response=response)
+
+    async def drain(self, count: int) -> dict:
+        """Wait for ``count`` answers, returning the last one."""
+        answer: dict = {}
+        for _ in range(count):
+            answer = await asyncio.wait_for(self._pending.get(), timeout=60.0)
+        return answer
+
     async def request(self, message: dict) -> dict:
         """Send one message and wait for its answer.
 
@@ -80,17 +93,25 @@ async def find(address: str | None) -> str:
     return device.address
 
 
-async def connect(address: str | None) -> tuple[Link, BleakClient]:
+async def connect(address: str | None, mtu_override: int = 0) -> tuple[Link, BleakClient]:
     target = await find(address)
     client = BleakClient(target, timeout=20)
     await client.connect()
     if not client.is_connected:
         raise SystemExit(f"could not connect to {target}")
+    # bleak reports 23 as a default unless asked; the negotiated value is
+    # larger on most controllers and worth a lot of throughput.
     mtu = 23
     try:
+        await client._acquire_mtu()
         mtu = max(23, client.mtu_size)
-    except Exception:
-        print("mtu not reported; assuming 23", flush=True)
+    except Exception as error:
+        print(f"mtu not negotiable here ({error}); assuming 23", flush=True)
+
+    if mtu_override:
+        # BlueZ accepts far more than it reports; --probe-writes finds the real
+        # limit, and this flag is how a measurement becomes a setting.
+        mtu = max(23, mtu_override)
     link = Link(client, mtu)
     await link.start()
     print(f"connected to {target}, mtu {mtu}", flush=True)
@@ -104,7 +125,7 @@ async def run(args) -> int:
             print(f"{device.name}  {device.address}")
         return 0 if devices else 1
 
-    link, client = await connect(args.address)
+    link, client = await connect(args.address, args.mtu)
     try:
         if args.info:
             raw = await client.read_gatt_char(INFO_UUID)
@@ -119,6 +140,9 @@ async def run(args) -> int:
             if answer.get("ok"):
                 print(f"\ntoken: {answer['result']['token']}")
             return 0 if answer.get("ok") else 1
+
+        if args.probe_writes:
+            return await probe_writes(link, client)
 
         if not args.token:
             print("this command needs --token", file=sys.stderr)
@@ -142,6 +166,26 @@ async def run(args) -> int:
 
     print("nothing to do: give --info, --pair, --command, --benchmark or --upload", file=sys.stderr)
     return 2
+
+
+async def probe_writes(link: Link, client: BleakClient) -> int:
+    """Find the largest write the link actually accepts.
+
+    BlueZ reports 23 for the MTU on this path whether or not the controllers
+    negotiated more, so the only trustworthy answer is to try it.
+    """
+    print(f"reported mtu: {client.mtu_size}")
+    largest = 0
+    for size in (20, 40, 60, 100, 140, 180, 220, 244, 300, 400):
+        try:
+            await client.write_gatt_char(REQUEST_UUID, bytes(size), response=True)
+        except Exception as error:
+            print(f"  {size:<4} rejected: {error}")
+            break
+        largest = size
+        print(f"  {size:<4} accepted")
+    print(f"largest accepted write: {largest} bytes (frame payload {largest} bytes)")
+    return 0 if largest else 1
 
 
 async def benchmark(link: Link, args) -> int:
@@ -185,25 +229,45 @@ async def upload(link: Link, args) -> int:
     chunk = args.chunk
     started = time.monotonic()
     offset = 0
+    pending = 0
     while offset < len(data):
         piece = data[offset : offset + chunk]
-        answer = await link.request(
-            {
-                "token": args.token,
-                "command": "upload.chunk",
-                "args": {
-                    "upload_id": upload_id,
-                    "offset": offset,
-                    "data": base64.b64encode(piece).decode(),
-                },
-            }
-        )
+        message = {
+            "token": args.token,
+            "command": "upload.chunk",
+            "args": {
+                "upload_id": upload_id,
+                "offset": offset,
+                "data": base64.b64encode(piece).decode(),
+            },
+        }
+
+        if args.window > 0:
+            # Write without waiting: the ATT layer would otherwise ack every
+            # 20-byte piece, which on this link is slower than the payload.
+            await link.write(message, response=args.response)
+            pending += 1
+            if pending >= args.window:
+                answer = await link.drain(pending)
+                pending = 0
+                if not answer.get("ok"):
+                    print(json.dumps(answer), file=sys.stderr)
+                    return 1
+        else:
+            answer = await link.request(message)
+            if not answer.get("ok"):
+                print(json.dumps(answer), file=sys.stderr)
+                return 1
+
+        offset += len(piece)
+        if offset % (chunk * 20) < chunk:
+            print(f"  {offset}/{len(data)} bytes", flush=True)
+
+    if pending:
+        answer = await link.drain(pending)
         if not answer.get("ok"):
             print(json.dumps(answer), file=sys.stderr)
             return 1
-        offset = answer["result"]["received"]
-        if offset % (chunk * 20) < chunk:
-            print(f"  {offset}/{len(data)} bytes", flush=True)
 
     elapsed = time.monotonic() - started
     print(f"sent {len(data)} bytes in {elapsed:.1f}s = {len(data) / elapsed / 1024:.2f} KiB/s")
@@ -227,10 +291,32 @@ def main() -> int:
     parser.add_argument("--command")
     parser.add_argument("--args", default="{}")
     parser.add_argument("--benchmark", action="store_true")
+    parser.add_argument(
+        "--probe-writes",
+        action="store_true",
+        help="find the largest ATT write the link accepts",
+    )
     parser.add_argument("--rounds", type=int, default=20)
     parser.add_argument("--upload", metavar="FILE")
     parser.add_argument("--title")
     parser.add_argument("--chunk", type=int, default=180)
+    parser.add_argument(
+        "--mtu",
+        type=int,
+        default=0,
+        help="split frames at this size instead of the reported MTU (see --probe-writes)",
+    )
+    parser.add_argument(
+        "--window",
+        type=int,
+        default=0,
+        help="chunks to pipeline before waiting; 0 waits after every chunk",
+    )
+    parser.add_argument(
+        "--response",
+        action="store_true",
+        help="ask the ATT layer to acknowledge every write (slower, useful for debugging)",
+    )
     args = parser.parse_args()
     return asyncio.run(run(args))
 

@@ -101,13 +101,27 @@ worth sending over this link, a 12-megapixel one is not.
 | Thing | Limit | Why |
 | --- | --- | --- |
 | Message size | 8 KiB | bounds memory on the frame |
-| Chunk size | client-chosen, ≤ 180 bytes | fits the default ATT MTU (23) with room to spare |
+| Chunk size | client-chosen, ≤ 512 bytes (server cap) | bigger is better once the MTU is known: see "Measured" |
 | Concurrent uploads | 1 | one panel, one job queue |
 | Idle disconnect | 60 s without traffic | the app reconnects when it has something to say |
 
 Throughput is measured, not assumed: `tools/ble_client.py --benchmark` reports
 it for the frame it is talking to, and the result is recorded in
 `brain/hardware.md`.
+
+## Measured, and one trap
+
+| | |
+| --- | --- |
+| Reported MTU (bleak's default) | 23 |
+| Largest write the link accepts | at least 500 bytes |
+| Throughput, 20-byte writes, ack per chunk | 0.08 KiB/s |
+| Throughput, 500-byte framing, 512-byte chunks, window 4 | **2.79 KiB/s** |
+| Round trip | 256 ms |
+
+**Never trust a reported MTU.** `BleakClient.mtu_size` on Linux returns a
+default of 23 unless asked; probing with an actual write is the only truthful
+answer. The app must do the same before it chooses a chunk size.
 
 ## What is deliberately absent
 

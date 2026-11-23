@@ -183,12 +183,17 @@ battery operation needs the hardware reroute in O3.
 Consequence: with the current hardware the frame cannot cut its own power. It
 runs on mains until O3 is decided.
 
-### T22. Bluetooth needs a bigger MTU and write-without-response
+### T22. Bluetooth: probe the write size, pipeline chunks
 
-The first measured link ran at 0.08 KiB/s: MTU 23, one request/response round
-trip (650 ms) per 180-byte chunk. Before the app depends on Bluetooth, the
-tunnel has to ask for a larger MTU and use write-without-response for the data
-path with windowed acknowledgements. Chunking stays, because resuming after a
+The first measured link ran at 0.08 KiB/s, which turned out to be an artifact:
+`BleakClient.mtu_size` reports 23 unless asked, while the link accepted
+500-byte writes. Framing at 500 bytes with 512-byte chunks pipelined four at a
+time reaches **2.79 KiB/s**, round trips of 256 ms, and a 40 KB photo in about
+fifteen seconds.
+
+Rules for the app and the tools: never trust a reported MTU, probe it with a
+write (`--probe-writes`); pipeline chunks and ack in windows; keep chunking so
+an interrupted transfer can resume. Chunking stays, because resuming after a
 disconnect is the property that matters.
 
 ### T21. Refresh completion is a 2 s stable high, with a per-speed cap
