@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Last updated | 2026-11-23 |
-| Current position | M6: release and `-dev` ARMv6 images build, with SSH key-only and off in release. Both verified under emulation. |
+| Current position | M6: `v0.1.0-rc1` is published with the `.deb` and both images; a version tag now publishes automatically. Hardware validation is still pending. |
 | Next task | M6-10 (user documentation) while M6-05's first boot waits for a spare card |
 | Blocked on | M6-02, M6-05, M6-07 and M6-08 need a spare card and the user at the board; battery operation needs the GPIO17 solder joint (O14) |
 
@@ -571,12 +571,14 @@ provisioned and displays an uploaded photo.
   provision over BLE, push a photo.
 - [ ] **M6-08 (hands)** ARMv8 image on the Zero 2 WH, including a rerun of the
   G1 cycle test on that board. Needs the board (O11).
-- [~] **M6-09** Release workflow: `.github/workflows/release.yml` checks that
-  the tag matches the package version, builds the `.deb`, then the ARMv6 and
-  ARMv8 images in parallel (registering binfmt and loop devices on the
-  runner), verifies the checksums and creates a GitHub Release. A manual run
-  builds without publishing. The companion app joins the same release from
-  M9-02 (D19). Waiting for the first green dispatch run.
+- [x] **M6-09** Release workflow: `.github/workflows/release.yml` checks the
+  tag against `backend/debian/changelog`, builds the `.deb`, then the ARMv6
+  and ARMv8 images in parallel (registering binfmt and loop devices on the
+  runner), verifies the checksums, writes `SHA256SUMS` and publishes a GitHub
+  Release. A manual run does everything except publish. Tags with a suffix are
+  pre-releases. `v0.1.0-rc1` was published this way with the package, both
+  images and their checksums; the companion app joins the same release from
+  M9-02 (D19).
 - [ ] **M6-10** User documentation: assembly notes from G1, flashing,
   installing the `.deb` on an existing system, troubleshooting.
 

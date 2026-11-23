@@ -94,6 +94,9 @@ record the answer as a decision in [`decisions.md`](decisions.md).
   times; image builds under emulation and iOS builds will use it up quickly.
   Going public removes the limit and makes the releases downloadable by
   others.
+- **Status:** releases now exist (`v0.1.0-rc1`), but while the repository is
+  private only collaborators can download them. Decide before announcing a
+  release to anyone else.
 - **Needed by:** not blocking. Revisit at M6-09.
 
 ### O13. May the frame's boot path be trimmed?
