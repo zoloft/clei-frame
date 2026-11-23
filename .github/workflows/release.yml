@@ -115,9 +115,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish the release
-    # A tag publishes; a manual run only builds, so the pipeline can be tested.
-    if: startsWith(github.ref, 'refs/tags/v')
+    name: Prepare the release
     needs: [version, deb, image]
     runs-on: ubuntu-latest
     permissions:
@@ -125,12 +123,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # M9-02 adds the companion app (APK, IPA, DMG) as artifact jobs; they
-      # join this download and are published by the same glob below.
+      # Named downloads, never every artifact: Buildx's GHA cache also shows
+      # up as an artifact (zoloft~clei-frame~<id>.dockerbuild) and must not
+      # become a release asset.
+      #
+      # M9-02 adds the companion app (APK, IPA, DMG) as artifact jobs and a
+      # download for each here.
       - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
+        with: { name: deb, path: dist }
+      - uses: actions/download-artifact@v4
+        with: { name: image-armv6, path: dist }
+      - uses: actions/download-artifact@v4
+        with: { name: image-armv8, path: dist }
 
       - name: Verify the image checksums
         run: |
@@ -141,6 +145,8 @@ jobs:
         run: cd dist && sha256sum ./*.deb ./*.img.xz > SHA256SUMS
 
       - name: Create or update the release
+        # A manual run stops after the checks; only a version tag publishes.
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

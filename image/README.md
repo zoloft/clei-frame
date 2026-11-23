@@ -87,6 +87,24 @@ is already enabled in `local-fs.target.wants`).
 The build must therefore **disable `dietpi-firstboot`**, or the first boot
 would reset the machine ID again and overwrite the settings applied here.
 
+## Releases
+
+A version tag publishes the package and both images as a GitHub Release (D19):
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+The tag must match the version in `backend/debian/changelog`. The workflow
+(`.github/workflows/release.yml`) builds the `.deb`, then the ARMv6 and ARMv8
+images in parallel, verifies the image checksums, writes a combined
+`SHA256SUMS`, and attaches everything to the release. The companion app
+(Android, iOS, macOS) joins the same release from M9-02.
+
+A manual `workflow_dispatch` runs the same build and preparation steps but
+does not publish, which is how the pipeline is checked without spending a
+version number.
+
 ## What the script does
 
 1. Download the base image and verify it twice: SHA-256, then the detached
