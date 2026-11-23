@@ -205,7 +205,20 @@ class Frame:
         )
         self._http = uvicorn.Server(config)
         self._http_task = asyncio.create_task(self._http.serve(), name="http")
-        logger.info("HTTP API on port %d", self.settings.api.port)
+        # "HTTP API on port" must mean the socket is listening: the task is
+        # scheduled before it binds, and callers (the image build, the smoke
+        # test) connect as soon as they see this line.
+        for _ in range(100):
+            if self._http.started or self._http_task.done():
+                break
+            await asyncio.sleep(0.05)
+        if self._http.started:
+            logger.info("HTTP API on port %d", self.settings.api.port)
+        else:
+            logger.warning(
+                "the HTTP API did not start; the frame is reachable only over "
+                "Bluetooth and the control socket"
+            )
 
         self._apply_hostname()
         await self._advertise()

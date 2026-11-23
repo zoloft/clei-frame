@@ -275,12 +275,16 @@ chroot "$MOUNT" /bin/bash -euxo pipefail -c '
     export CLEI_FRAME_ROOT=/tmp/cf-image-check CLEI_FRAME_PAIRING_CODE=123456
     /usr/bin/clei-frame --sim --skip-ready > /tmp/cf-image.log 2>&1 &
     pid=$!
-    for _ in $(seq 1 30); do grep -q "HTTP API on port 8080" /tmp/cf-image.log && break; sleep 1; done
-    if ! grep -q "HTTP API on port 8080" /tmp/cf-image.log; then
+    # Poll the endpoint itself: the log line is truthful now, but a loaded
+    # runner can still be between the bind and accepting connections.
+    for _ in $(seq 1 60); do
+        curl -fsS http://127.0.0.1:8080/v1/info >/dev/null 2>&1 && break
+        sleep 1
+    done
+    if ! curl -fsS http://127.0.0.1:8080/v1/info >/dev/null; then
         cat /tmp/cf-image.log
         exit 1
     fi
-    curl -fsS http://127.0.0.1:8080/v1/info >/dev/null
     kill $pid 2>/dev/null || true
     wait $pid 2>/dev/null || true
     rm -rf /tmp/cf-image-check /tmp/cf-image.log
