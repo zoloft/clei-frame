@@ -1,0 +1,153 @@
+name: release
+
+# A version tag publishes everything: the Debian package, both OS images and,
+# from M9-02, the companion app builds. D19.
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# workflow_dispatch builds the same artifacts without creating a release, which
+# is how the pipeline is checked without spending a version number.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Check the version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: read
+        run: |
+          version=$(sed -n 's/^clei-frame (\([^)]*\)).*/\1/p' backend/debian/changelog | head -1)
+          test -n "$version" || { echo "no version in backend/debian/changelog" >&2; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match package version $version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  deb:
+    name: Debian package
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: devcontainer/Dockerfile
+          tags: clei-frame-dev
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - run: make check
+      - run: make deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: clei-frame_*.deb
+          if-no-files-found: error
+
+  image:
+    name: Image ${{ matrix.name }}
+    needs: [version, deb]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: armv6
+            args: ""
+          - name: armv8
+            args: --armv8
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+
+      # Loop mounts and chroot need privileged containers; aarch64 and arm
+      # binaries need binfmt. Both are allowed on hosted runners.
+      - name: Enable ARM emulation
+        run: docker run --rm --privileged tonistiigi/binfmt --install arm64,arm
+      - name: Enable loop devices
+        run: |
+          sudo modprobe loop || true
+          test -e /dev/loop-control
+
+      # The pinned base is 200 MB; keeping it between runs saves that download.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/image/DietPi_*.img.xz
+            build/image/DietPi_*.img.xz.asc
+          key: dietpi-base-${{ matrix.name }}
+
+      - name: Build the image
+        run: ./image/build.sh --deb "$(ls clei-frame_*_all.deb | head -1)" ${{ matrix.args }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.name }}
+          path: |
+            build/image/clei-frame_*.img.xz
+            build/image/clei-frame_*.img.xz.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    # A tag publishes; a manual run only builds, so the pipeline can be tested.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, deb, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      # M9-02 adds the companion app (APK, IPA, DMG) as artifact jobs; they
+      # join this download and are published by the same glob below.
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Verify the image checksums
+        run: |
+          cd dist
+          sha256sum -c ./*.img.xz.sha256
+
+      - name: Write one checksum file
+        run: cd dist && sha256sum ./*.deb ./*.img.xz > SHA256SUMS
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --verify-tag \
+              --title "Clei Frame $GITHUB_REF_NAME" \
+              --generate-notes \
+              dist/*
+          fi

@@ -571,9 +571,12 @@ provisioned and displays an uploaded photo.
   provision over BLE, push a photo.
 - [ ] **M6-08 (hands)** ARMv8 image on the Zero 2 WH, including a rerun of the
   G1 cycle test on that board. Needs the board (O11).
-- [ ] **M6-09** Release workflow: a version tag builds the `.deb`, both
-  images and checksums and attaches them to a GitHub Release. Revisit
-  repository visibility (O12).
+- [~] **M6-09** Release workflow: `.github/workflows/release.yml` checks that
+  the tag matches the package version, builds the `.deb`, then the ARMv6 and
+  ARMv8 images in parallel (registering binfmt and loop devices on the
+  runner), verifies the checksums and creates a GitHub Release. A manual run
+  builds without publishing. The companion app joins the same release from
+  M9-02 (D19). Waiting for the first green dispatch run.
 - [ ] **M6-10** User documentation: assembly notes from G1, flashing,
   installing the `.deb` on an existing system, troubleshooting.
 
@@ -637,7 +640,10 @@ each platform, with no SSH.
 - [ ] **M9-01** Signing and distribution for each platform (store, TestFlight,
   direct download; macOS notarisation). The iOS and macOS parts need an Apple
   developer account (O8). Android distribution does not.
-- [ ] **M9-02** App release workflow.
+- [ ] **M9-02** App release workflow: build the Android, iOS and macOS
+  artifacts and attach them to the same GitHub Release as the `.deb` and the
+  images (D19). The release job already downloads every artifact, so this adds
+  jobs and a `needs:` entry, not a second release.
 - [ ] **M9-03** User guide and an end-to-end acceptance checklist run by the
   user.
 

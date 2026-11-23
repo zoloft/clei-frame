@@ -27,6 +27,7 @@ of their section; never rewrite an old entry, supersede it.
 | D16 | A Mac and an iPhone are available for app development. There is no Apple developer account yet; anything that needs one (TestFlight, App Store, notarisation) waits. |
 | D17 | ~~Photos and screens use `fast`~~ Superseded by D18. |
 | D18 | Photos use the panel's `normal` refresh mode (~23 s) and text screens use `fast` (~10.5 s). On a real photo the user judged fast visibly duller and normal acceptable; text does not care about saturation. |
+| D19 | GitHub Releases are the distribution channel for all three deliverables: the `.deb`, the OS images, and the companion app builds (Android, iOS, macOS) once they exist. This extends D8 rather than replacing it; the app assets join the same release from M9-02. |
 
 ## Technical decisions (agent, 2026-11-19)
 

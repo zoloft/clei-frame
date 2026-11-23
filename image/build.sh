@@ -4,6 +4,7 @@
 #   ./image/build.sh                 build the package if needed, then the image
 #   ./image/build.sh --deb PATH      use an existing package
 #   ./image/build.sh --dev           SSH on with your ~/.ssh key, image named -dev
+#   ./image/build.sh --armv8         build for Pi 2/3/4 and Zero 2 WH instead
 #   ./image/build.sh --keep-work     keep the uncompressed image
 #
 # The host needs Docker and ARM emulation. The script re-executes itself inside
@@ -19,12 +20,9 @@ IMAGE_DIR=$REPO/image
 WORK=${CLEI_FRAME_IMAGE_WORK:-$REPO/build/image}
 TOOLBOX=clei-frame-image-tools
 
-# The base is pinned by date, checksum and signing key (T23). Bump all three
+# The base is pinned by date, checksum and signing key (T23). Bump the pair
 # together, never just the URL.
-BASE_NAME=DietPi_RPi1-ARMv6-Trixie
-BASE_DATE=2026-11-22
-BASE_URL=https://dietpi.com/downloads/images/$BASE_NAME.img.xz
-BASE_SHA256=f95e0315df7d28d3514aaa03fd28759d5afd4666d7b3a358dd9269bdde93f79e
+ARM=${CLEI_FRAME_ARM:-armv6}
 BASE_KEY=974105F494304547F1A9E5E00442B9ADE65643FE
 GROW_SIZE=3G
 
@@ -42,6 +40,7 @@ while [ $# -gt 0 ]; do
         --deb) deb=${2:?--deb needs a path}; shift 2 ;;
         --keep-work) keep=1; shift ;;
         --dev) dev=1; shift ;;
+        --armv8) ARM=armv8; shift ;;
         --ssh-key) ssh_key=${2:?--ssh-key needs a path}; shift 2 ;;
         -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
@@ -52,14 +51,32 @@ done
 # in the writable /work mount.
 [ "$inside" -eq 1 ] && WORK=/work
 
+case $ARM in
+    armv6)
+        BASE_NAME=DietPi_RPi1-ARMv6-Trixie
+        BASE_DATE=2026-11-22
+        BASE_SHA256=f95e0315df7d28d3514aaa03fd28759d5afd4666d7b3a358dd9269bdde93f79e
+        EMULATOR=qemu-arm
+        ;;
+    armv8)
+        # Covers Pi 2/3/4 and the Zero 2 WH.
+        BASE_NAME=DietPi_RPi234-ARMv8-Trixie
+        BASE_DATE=2026-11-22
+        BASE_SHA256=eb60e9b6afe90ee1173ed03cd9115c09da93b902a846d1ee25366f37ade56779
+        EMULATOR=qemu-aarch64
+        ;;
+    *) die "unknown architecture $ARM" ;;
+esac
+BASE_URL=https://dietpi.com/downloads/images/$BASE_NAME.img.xz
+
 # -- on the host: prepare the container and re-execute inside it -------------
 
 if [ "$inside" -eq 0 ]; then
     command -v docker >/dev/null || die "docker is required"
 
-    if [ ! -e /proc/sys/fs/binfmt_misc/qemu-arm ]; then
-        die "ARM emulation is not registered; run:
-  docker run --rm --privileged tonistiigi/binfmt --install arm"
+    if [ ! -e "/proc/sys/fs/binfmt_misc/$EMULATOR" ]; then
+        die "ARM emulation ($EMULATOR) is not registered; run:
+  docker run --rm --privileged tonistiigi/binfmt --install $([ "$ARM" = armv6 ] && echo arm || echo arm64)"
     fi
 
     if [ -z "$deb" ]; then
@@ -97,6 +114,7 @@ if [ "$inside" -eq 0 ]; then
         -v "$WORK":/work \
         -e CLEI_FRAME_DEB="$(basename "$deb")" \
         -e CLEI_FRAME_DEV="$dev" \
+        -e CLEI_FRAME_ARM="$ARM" \
         -e CLEI_FRAME_OWNER="$(id -u):$(id -g)" \
         "$TOOLBOX" bash /repo/image/build.sh "${args[@]}" || status=$?
 
