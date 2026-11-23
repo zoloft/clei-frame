@@ -126,6 +126,8 @@ class Frame:
         self.service.pairing = self.pairing
         self.service.tokens = self.tokens
         self.service.on_paired = self._refresh_advertisement
+        self.service.wifi = self.wifi
+        self.service.secrets = self.secrets
         # The tunnel is created even when disabled, so the tests and the CLI
         # can drive it without a radio.
         self.tunnel = BleTunnel(self.service, self.tokens, staging=self.paths.run / "ble-uploads")
@@ -137,13 +139,13 @@ class Frame:
         )
         self.mdns = MdnsService(self.settings.api.port)
         self.wifi = detect_backend(self.paths.root)
+        self.secrets = SecretBox()
         self.api = Api(
             self.service,
             self.tokens,
             self.pairing,
             on_paired=self._refresh_advertisement,
-            wifi=self.wifi,
-            secrets=SecretBox(),
+            secrets=self.secrets,
         ).starlette()
         self._show_ready = show_ready
 

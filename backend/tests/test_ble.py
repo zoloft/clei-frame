@@ -327,3 +327,151 @@ async def test_a_reset_recovers_from_a_half_message(tunnel) -> None:
 
     assert answer is not None
     assert framing.decode_payload(answer[2:])["ok"] is True
+
+
+class FakeWifi:
+    """Records what would be joined, and can refuse."""
+
+    def __init__(self, fail: bool = False) -> None:
+        self.applied: list[tuple[str, str, str]] = []
+        self.fail = fail
+
+    def status(self):
+        from clei_frame.net.wifi import WifiStatus
+
+        return WifiStatus(connected=False)
+
+    def scan(self):
+        from clei_frame.net.wifi import WifiNetwork
+
+        return [WifiNetwork(ssid="home", signal=60, secured=True)]
+
+    def apply(self, ssid: str, password: str, country: str = "") -> None:
+        if self.fail:
+            from clei_frame.net.wifi import WifiError
+
+            raise WifiError("rolled back: network never came up")
+        self.applied.append((ssid, password, country))
+
+
+@pytest_asyncio.fixture
+async def wifi_tunnel(tmp_path: Path):
+    """A tunnel with a fake Wi-Fi backend and a real sealing key."""
+    from clei_frame.net.secrets import SecretBox
+
+    paths = Paths(root=tmp_path)
+    paths.create_directories()
+    storage = Storage(paths.database)
+    display = SimulatorDisplay(tmp_path / "frames")
+    worker = Worker()
+    await worker.start()
+
+    service = FrameService(
+        paths=paths,
+        storage=storage,
+        library=Library(storage, paths, LibrarySettings(size=display.size, tone=0.5, fit="cover")),
+        display=display,
+        worker=worker,
+        settings=Settings(),
+        identity=Identity.from_uuid("1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d"),
+    )
+    pairing = PairingWindow(code="654321")
+    tokens = TokenStore(storage)
+    secrets = SecretBox()
+    wifi = FakeWifi()
+    service.pairing = pairing
+    service.tokens = tokens
+    service.secrets = secrets
+    service.wifi = wifi
+
+    yield BleTunnel(service, tokens, staging=tmp_path / "staging"), pairing, secrets, wifi
+
+    await worker.stop()
+    storage.close()
+
+
+async def pair_over_ble(board: BleTunnel, pairing: PairingWindow) -> str:
+    answer = await call(
+        board, {"command": "pair", "args": {"code": pairing.code, "client_name": "phone"}}
+    )
+    assert answer["ok"] is True, answer
+    return answer["result"]["token"]
+
+
+@pytest.mark.asyncio
+async def test_wifi_status_over_bluetooth(wifi_tunnel) -> None:
+    board, pairing, _secrets, _wifi = wifi_tunnel
+    token = await pair_over_ble(board, pairing)
+
+    answer = await call(board, {"token": token, "command": "wifi.status", "args": {}})
+
+    assert answer["ok"] is True
+    assert answer["result"]["connected"] is False
+
+
+@pytest.mark.asyncio
+async def test_wifi_scan_over_bluetooth(wifi_tunnel) -> None:
+    board, pairing, _secrets, _wifi = wifi_tunnel
+    token = await pair_over_ble(board, pairing)
+
+    answer = await call(board, {"token": token, "command": "wifi.scan", "args": {}})
+
+    assert [network["ssid"] for network in answer["result"]["networks"]] == ["home"]
+
+
+@pytest.mark.asyncio
+async def test_a_sealed_password_provisions_the_frame_over_bluetooth(wifi_tunnel) -> None:
+    """The whole point of the fallback: join Wi-Fi with no LAN at all."""
+    from clei_frame.net.secrets import seal
+
+    board, pairing, secrets, wifi = wifi_tunnel
+    token = await pair_over_ble(board, pairing)
+    sealed = seal(secrets.public_key_bytes(), "hunter2")
+
+    answer = await call(
+        board,
+        {
+            "token": token,
+            "command": "wifi.join",
+            "args": {"ssid": "home", "password": sealed, "country": "DE"},
+        },
+    )
+
+    assert answer["ok"] is True, answer
+    assert wifi.applied == [("home", "hunter2", "DE")]
+
+
+@pytest.mark.asyncio
+async def test_a_plaintext_password_is_refused_over_bluetooth(wifi_tunnel) -> None:
+    board, pairing, _secrets, wifi = wifi_tunnel
+    token = await pair_over_ble(board, pairing)
+
+    answer = await call(
+        board,
+        {"token": token, "command": "wifi.join", "args": {"ssid": "home", "password": "hunter2"}},
+    )
+
+    assert answer["ok"] is False
+    assert "sealed" in answer["error"]
+    assert wifi.applied == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_join_is_reported(wifi_tunnel) -> None:
+    from clei_frame.net.secrets import seal
+
+    board, pairing, secrets, wifi = wifi_tunnel
+    wifi.fail = True
+    token = await pair_over_ble(board, pairing)
+
+    answer = await call(
+        board,
+        {
+            "token": token,
+            "command": "wifi.join",
+            "args": {"ssid": "nowhere", "password": seal(secrets.public_key_bytes(), "x")},
+        },
+    )
+
+    assert answer["ok"] is False
+    assert "rolled back" in answer["error"]

@@ -68,6 +68,11 @@ class FrameService:
         self.pairing: Any = None
         self.tokens: Any = None
         self.on_paired: Any = None
+        # Set by the composition root: the Wi-Fi backend and the key material
+        # for sealed secrets, shared by HTTP and Bluetooth.
+        self.wifi: Any = None
+        self.secrets: Any = None
+        self.wifi_result: dict[str, Any] = {}
 
     # -- drawing -----------------------------------------------------------
 
@@ -326,6 +331,62 @@ class FrameService:
             await self.on_paired()
         return {"token": token, "client_id": client.id}
 
+    # -- Wi-Fi, shared by HTTP and Bluetooth --------------------------------
+
+    def wifi_status(self) -> dict[str, Any]:
+        if self.wifi is None:
+            raise CommandError("this frame has no Wi-Fi backend")
+        status = self.wifi.status()
+        return {
+            "connected": status.connected,
+            "ssid": status.ssid,
+            "address": status.address,
+            "signal": status.signal,
+            "last_result": self.wifi_result,
+        }
+
+    def wifi_scan(self) -> dict[str, Any]:
+        if self.wifi is None:
+            raise CommandError("this frame has no Wi-Fi backend")
+        return {
+            "networks": [
+                {"ssid": n.ssid, "signal": n.signal, "secured": n.secured} for n in self.wifi.scan()
+            ]
+        }
+
+    def decrypt_secret(self, sealed: str) -> str:
+        """Open a sealed secret, or refuse it with a reason a client can act on."""
+        if self.secrets is None:
+            raise CommandError("this frame has no pairing key yet")
+        try:
+            return self.secrets.open(sealed)
+        except Exception as error:  # SecretError, without importing it here
+            raise CommandError(f"password is not sealed for this frame: {error}") from error
+
+    async def wifi_join(self, ssid: str, sealed_password: str, country: str = "") -> dict[str, Any]:
+        """Join a network, decrypting the passphrase the app sealed.
+
+        The passphrase must arrive sealed to the key from pairing: the BLE and
+        HTTP transports are both unencrypted, and the Wi-Fi password is the one
+        secret worth protecting (brain/security.md).
+        """
+        if self.wifi is None:
+            raise CommandError("this frame has no Wi-Fi backend")
+        if not ssid.strip():
+            raise CommandError("missing SSID")
+
+        password = self.decrypt_secret(sealed_password)
+
+        try:
+            await asyncio.to_thread(self.wifi.apply, ssid.strip(), password, country)
+        except Exception as error:  # WifiError and anything else
+            self.wifi_result = {"ok": False, "ssid": ssid, "detail": str(error)}
+            raise CommandError(f"could not join {ssid}: {error}") from error
+
+        self.wifi_result = {"ok": True, "ssid": ssid}
+        logger.info("joined Wi-Fi %s", ssid)
+        return {"ssid": ssid, "joined": True}
+
     async def start_pairing(self) -> dict[str, Any]:
         """Open a pairing window and put the code on the panel."""
         if self.pairing is None:
@@ -380,6 +441,14 @@ class FrameService:
                     return await self.request_power_off()
                 case "pairing.start":
                     return await self.start_pairing()
+                case "wifi.status":
+                    return self.wifi_status()
+                case "wifi.scan":
+                    return self.wifi_scan()
+                case "wifi.join":
+                    return await self.wifi_join(
+                        str(args["ssid"]), str(args["password"]), str(args.get("country", ""))
+                    )
                 case "photos.list":
                     return self.list_photos()
                 case "photos.add":

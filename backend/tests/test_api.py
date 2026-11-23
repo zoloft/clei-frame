@@ -81,7 +81,9 @@ async def api(tmp_path: Path):
     tokens = TokenStore(storage)
     wifi = FakeWifi()
     secrets = SecretBox()
-    application = Api(service, tokens, pairing, wifi=wifi, secrets=secrets).starlette()
+    service.wifi = wifi
+    service.secrets = secrets
+    application = Api(service, tokens, pairing, secrets=secrets).starlette()
 
     transport = httpx.ASGITransport(app=application)
     async with httpx.AsyncClient(transport=transport, base_url="http://frame") as client:
