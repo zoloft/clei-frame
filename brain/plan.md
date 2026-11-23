@@ -506,11 +506,15 @@ not start before this.
   transport optimisations in T22 are still open.
 - [ ] **M5-06** `tools/ble_client.py`: run any API call or upload a photo
   over BLE from the dev machine.
-- [~] **M5-07 (hands)** The path is implemented and tested: Wi-Fi control moved
-  into the service, so `wifi.status`, `wifi.scan` and `wifi.join` work over the
-  tunnel with the passphrase sealed to the pairing key. Not yet exercised
-  against a frame that has no Wi-Fi — that is a hands-on step, because a failed
-  change leaves the frame unreachable until someone touches it.
+- [~] **M5-07 (hands)** Wi-Fi control moved into the service, so
+  `wifi.status`, `wifi.scan` and `wifi.join` work over the tunnel with the
+  passphrase sealed to the pairing key. Validated live against the frame for
+  the read-only half: status reports the real SSID and address, and a scan
+  finds six networks in ~13 s. Two defects found on the way: ifupdown's
+  `status()` depended on `iwgetid`, which DietPi does not install, and `scan()`
+  only read the supplicant's cache. Both fixed. The join half is not exercised
+  yet: a failed change leaves the frame unreachable until someone touches it,
+  so it is a hands-on step.
 - [~] **M5-08** Photo upload over BLE works, and at 2.79 KiB/s a 40 KB photo
   takes about fifteen seconds (T22). Resume after a dropped connection is
   implemented by offset but not yet exercised; the panel-sized JPEG size the

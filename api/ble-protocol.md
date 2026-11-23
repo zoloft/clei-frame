@@ -72,6 +72,33 @@ BLE's own pairing ("Just Works" on most phones) is **not** relied on for
 authorisation: it has no man-in-the-middle protection, so the code on the panel
 is what authenticates. This is the same reasoning as the HTTP side.
 
+## Provisioning Wi-Fi over Bluetooth
+
+A frame with no network is the case Bluetooth exists for, so these commands
+are part of the tunnel even though HTTP has them too. They go through the
+shared dispatcher.
+
+| Command | Meaning |
+| --- | --- |
+| `wifi.status` | `{}` → `{"connected": bool, "ssid": "...", "address": "...", "signal": n, "last_result": {...}}` |
+| `wifi.scan` | `{}` → `{"networks": [{"ssid": "...", "signal": dBm, "secured": bool}]}` |
+| `wifi.join` | `{"ssid": "...", "password": "<sealed>", "country": "DE"}` → `{"ssid": "...", "joined": true}` |
+
+`password` is **sealed to the key from pairing**, not sent in the clear: the
+link is unencrypted and the Wi-Fi passphrase is the one secret worth
+protecting (the same rule as `POST /v1/wifi`). A plaintext password is refused.
+
+`wifi.scan` triggers a scan rather than reading `wpa_cli scan_results`' cache,
+because a frame that has never joined a network has no cache to read. On the
+Zero W a scan takes about **13 seconds**, so the app should show progress
+rather than assume a timeout.
+
+`wifi.join` applies synchronously and returns the outcome, unlike HTTP which
+answers `202` and applies in the background because the interface drops
+mid-request. Over Bluetooth the interface dropping does not cut the link, and
+the client needs to know whether it worked before it goes looking for the frame
+on the LAN.
+
 ## Large payloads: explicit chunks, not a byte stream
 
 A photo is hundreds of kilobytes and BLE gives a few kilobytes per second on a

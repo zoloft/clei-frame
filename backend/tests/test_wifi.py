@@ -17,6 +17,7 @@ from clei_frame.net.wifi import (
     parse_nmcli_scan,
     parse_nmcli_status,
     parse_scan_results,
+    parse_wpa_cli_status,
     parse_wpa_supplicant,
     render_wpa_supplicant,
     with_network,
@@ -69,6 +70,59 @@ def test_iwgetid_parsing() -> None:
     assert parse_iwgetid("wlan0     ESSID:home") == "home"
     assert parse_iwgetid("wlan0     ESSID:off/any") == "", "not connected"
     assert parse_iwgetid("") == ""
+
+
+def test_wpa_cli_status_parsing() -> None:
+    assert parse_wpa_cli_status("wpa_state=COMPLETED\nssid=home\n") == "home"
+    assert parse_wpa_cli_status("wpa_state=SCANNING\nssid=home\n") == "", "not up yet"
+    assert parse_wpa_cli_status("wpa_state=DISCONNECTED\n") == ""
+
+
+def test_a_connected_frame_is_not_reported_as_disconnected(tmp_path: Path) -> None:
+    """The regression measured on the frame: iwgetid is not installed there."""
+    write_config(tmp_path, CONFIG)
+    runner = RecordingRunner(
+        {
+            "wpa_cli": (0, "wpa_state=COMPLETED\nssid=Lord of the Ping\n", ""),
+            "iwgetid": (127, "", "command not found"),
+            "hostname": (0, "192.168.1.71 2a02:168::1\n", ""),
+        }
+    )
+
+    status = IfupdownBackend(tmp_path, runner).status()
+
+    assert status.connected is True
+    assert status.ssid == "Lord of the Ping"
+    assert status.address == "192.168.1.71"
+
+
+def test_status_falls_back_to_iwgetid(tmp_path: Path) -> None:
+    write_config(tmp_path, CONFIG)
+    runner = RecordingRunner(
+        {
+            "wpa_cli": (1, "", "ctrl interface unavailable"),
+            "iwgetid": (0, "home\n", ""),
+            "hostname": (0, "10.0.0.5\n", ""),
+        }
+    )
+
+    status = IfupdownBackend(tmp_path, runner).status()
+
+    assert (status.connected, status.ssid) == (True, "home")
+
+
+def test_scanning_asks_the_radio_instead_of_reading_the_cache(tmp_path: Path) -> None:
+    """A frame that never joined a network has an empty cache to read."""
+    write_config(tmp_path, CONFIG)
+    runner = RecordingRunner(
+        {"wpa_cli": (0, "bssid / frequency / signal level / flags / ssid\n", "")}
+    )
+
+    IfupdownBackend(tmp_path, runner).scan()
+
+    commands = [call[3] for call in runner.calls if call[:2] == ["wpa_cli", "-i"]]
+    assert commands[0] == "scan", "the cache alone is not a scan"
+    assert commands[-1] == "scan_results"
 
 
 def test_scan_results_are_sorted_by_signal() -> None:

@@ -396,7 +396,7 @@ class Api:
     async def wifi_networks(self, request: Request) -> Response:
         self.require(request)
         try:
-            return json_result(await asyncio.to_thread(self.service.wifi_scan))
+            return json_result(await self.service.wifi_scan())
         except CommandError as error:
             return problem(409, "No Wi-Fi backend", str(error))
 

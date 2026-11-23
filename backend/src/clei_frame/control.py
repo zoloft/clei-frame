@@ -345,12 +345,14 @@ class FrameService:
             "last_result": self.wifi_result,
         }
 
-    def wifi_scan(self) -> dict[str, Any]:
+    async def wifi_scan(self) -> dict[str, Any]:
+        """Scan in a thread: a real scan blocks for seconds on this radio."""
         if self.wifi is None:
             raise CommandError("this frame has no Wi-Fi backend")
+        networks = await asyncio.to_thread(self.wifi.scan)
         return {
             "networks": [
-                {"ssid": n.ssid, "signal": n.signal, "secured": n.secured} for n in self.wifi.scan()
+                {"ssid": n.ssid, "signal": n.signal, "secured": n.secured} for n in networks
             ]
         }
 
@@ -444,7 +446,7 @@ class FrameService:
                 case "wifi.status":
                     return self.wifi_status()
                 case "wifi.scan":
-                    return self.wifi_scan()
+                    return await self.wifi_scan()
                 case "wifi.join":
                     return await self.wifi_join(
                         str(args["ssid"]), str(args["password"]), str(args.get("country", ""))

@@ -514,6 +514,30 @@ than a curiosity.
 a default. The only trustworthy answer is to try a write and see. That is what
 `tools/ble_client.py --probe-writes` now does, and what the app must do too.
 
+## Wi-Fi over Bluetooth, measured 2026-11-23
+
+The first live call told the truth about a bug HTTP had too: a frame that was
+plainly on the LAN (`ssh` worked, `wlan0` had an address) answered
+`"connected": false`.
+
+- This DietPi image runs **ifupdown with wpa_supplicant**, and NetworkManager
+  is installed but leaves `wlan0` **unmanaged** (`nmcli device status`).
+- `detect_backend` therefore chose ifupdown, whose `status()` called
+  `iwgetid`. **`iwgetid` is not installed** (wireless-tools), so every status
+  check said "disconnected".
+- `scan()` read `wpa_cli scan_results` without triggering a scan, so it listed
+  only the network currently associated — an empty list on the frame this
+  feature is for.
+
+Both are fixed by asking `wpa_cli`, which is part of the package that owns the
+config and is already used for scanning:
+
+| Call over BLE | Result |
+| --- | --- |
+| `wifi.status` | `connected: true`, `Lord of the Ping`, `192.168.1.71` |
+| `wifi.scan` | 6 networks in **~13 s** (real scan, not the cache) |
+| Round trip, the BLE part | about 3 s on top of the scan |
+
 ## Experiment log## Experiment log
 
 Panel and power experiments, newest last. The commands are in

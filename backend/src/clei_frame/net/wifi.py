@@ -21,11 +21,15 @@ from __future__ import annotations
 
 import re
 import subprocess
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 Runner = Callable[[list[str]], tuple[int, str, str]]
+
+# A Pi Zero W's radio takes more than ten seconds; the timeout only bounds the wait.
+SCAN_TIMEOUT_SECONDS = 20.0
 
 
 @dataclass(frozen=True)
@@ -125,6 +129,17 @@ def parse_iwgetid(output: str) -> str:
     return ""
 
 
+def parse_wpa_cli_status(output: str) -> str:
+    """``wpa_cli status`` -> the SSID, or "" unless the link is up."""
+    fields: dict[str, str] = {}
+    for line in output.splitlines():
+        key, _, value = line.partition("=")
+        fields[key.strip()] = value.strip()
+    if fields.get("wpa_state") != "COMPLETED":
+        return ""
+    return fields.get("ssid", "")
+
+
 def parse_scan_results(output: str) -> list[WifiNetwork]:
     """Parse ``wpa_cli scan_results`` (tab separated, one network per line)."""
     networks: list[WifiNetwork] = []
@@ -198,15 +213,47 @@ class IfupdownBackend:
         return self.config_path.exists() or (self._root / "etc" / "network" / "interfaces").exists()
 
     def status(self) -> WifiStatus:
-        code, out, _ = self._run(["iwgetid", "-r"])
-        ssid = out.strip() if code == 0 else ""
+        ssid = self._connected_ssid()
         if not ssid:
             return WifiStatus(connected=False)
-        code, address, _ = self._run(["hostname", "-I"])
+        _code, address, _ = self._run(["hostname", "-I"])
         first = address.split()[0] if address.strip() else ""
         return WifiStatus(connected=True, ssid=ssid, address=first)
 
+    def _connected_ssid(self) -> str:
+        """Ask the supplicant first: DietPi does not install wireless-tools.
+
+        Measured on the frame (2026-11-23): ``iwgetid`` is missing, so the old
+        implementation reported a connected frame as disconnected. ``wpa_cli``
+        is part of the package that owns the config, and this backend already
+        uses it to scan.
+        """
+        code, out, _ = self._run(["wpa_cli", "-i", "wlan0", "status"])
+        if code == 0:
+            ssid = parse_wpa_cli_status(out)
+            if ssid:
+                return ssid
+        code, out, _ = self._run(["iwgetid", "-r"])
+        return out.strip() if code == 0 else ""
+
     def scan(self) -> list[WifiNetwork]:
+        # Trigger a scan instead of reading the cache: a frame that has never
+        # joined a network has no cached results, which is exactly the frame
+        # this code exists to provision.
+        self._run(["wpa_cli", "-i", "wlan0", "scan"])
+        started = time.monotonic()
+        seen_scanning = False
+        while time.monotonic() - started < SCAN_TIMEOUT_SECONDS:
+            code, out, _ = self._run(["wpa_cli", "-i", "wlan0", "status"])
+            if code != 0:
+                break
+            if "wpa_state=SCANNING" in out:
+                seen_scanning = True
+            elif seen_scanning or time.monotonic() - started >= 2.0:
+                # Either the scan finished, or the first poll landed before
+                # the radio started and there is nothing left to wait for.
+                break
+            time.sleep(0.5)
         code, out, _ = self._run(["wpa_cli", "-i", "wlan0", "scan_results"])
         return parse_scan_results(out) if code == 0 else []
 
