@@ -24,6 +24,7 @@ import asyncio
 import contextlib
 import json
 import logging
+from pathlib import Path
 
 from clei_frame import __version__
 from clei_frame.ble import framing
@@ -41,15 +42,13 @@ INFO_UUID = "c1e1f0a0-0004-4a00-8000-000000000000"
 PLACEHOLDER_ADDRESSES = {"AA:AA:AA:AA:AA:AA", "00:00:00:00:00:00"}
 
 
-def controller_usable() -> tuple[bool, str]:
+def controller_usable(root: Path = Path("/")) -> tuple[bool, str]:
     """Whether this adapter can advertise with an identity at all.
 
     A controller that presents a placeholder address is shared with every other
     board that has the same problem, so nothing it advertises can be trusted.
     """
-    from pathlib import Path
-
-    for path in Path("/sys/class/bluetooth").glob("hci*/address"):
+    for path in (root / "sys" / "class" / "bluetooth").glob("hci*/address"):
         try:
             address = path.read_text().strip().upper()
         except OSError:

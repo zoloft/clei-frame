@@ -475,3 +475,27 @@ async def test_a_failed_join_is_reported(wifi_tunnel) -> None:
 
     assert answer["ok"] is False
     assert "rolled back" in answer["error"]
+
+
+def test_a_placeholder_adapter_is_not_used(tmp_path: Path) -> None:
+    """Every board without firmware shares this address, so it names nothing."""
+    from clei_frame.ble.server import controller_usable
+
+    adapter = tmp_path / "sys" / "class" / "bluetooth" / "hci0"
+    adapter.mkdir(parents=True)
+    (adapter / "address").write_text("AA:AA:AA:AA:AA:AA\n")
+
+    usable, address = controller_usable(tmp_path)
+
+    assert usable is False
+    assert address == "AA:AA:AA:AA:AA:AA"
+
+
+def test_a_real_adapter_is_used(tmp_path: Path) -> None:
+    from clei_frame.ble.server import controller_usable
+
+    adapter = tmp_path / "sys" / "class" / "bluetooth" / "hci0"
+    adapter.mkdir(parents=True)
+    (adapter / "address").write_text("B8:27:EB:13:AC:30\n")
+
+    assert controller_usable(tmp_path) == (True, "")

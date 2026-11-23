@@ -4,8 +4,11 @@ Documentation=https://github.com/zoloft/clei-frame
 # Deliberately independent of the network: the frame must be able to draw and
 # report long before Wi-Fi or mDNS are up, and every second before the panel
 # shows something is a second the user waits.
-After=local-fs.target
+After=local-fs.target bluetooth.service
 Wants=network.target
+# Ordered but not required: a frame without a controller still draws photos,
+# and one whose daemon starts first would lose Bluetooth for the whole
+# session, because advertising is only attempted at startup.
 
 [Service]
 Type=simple

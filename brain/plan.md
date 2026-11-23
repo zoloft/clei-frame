@@ -2,10 +2,10 @@
 
 | | |
 | --- | --- |
-| Last updated | 2026-11-19 |
-| Current position | M4 complete and validated on the frame. BLE (M5) is the last transport before the images and the app. |
-| Next task | M5-01 (the Bluetooth contract); the reroute is parked with the hardware |
-| Blocked on | Nothing |
+| Last updated | 2026-11-23 |
+| Current position | M5 is implemented and measured on the frame; only its two hands-on checks remain. |
+| Next task | M6-01 (package hardening); the reroute is parked with the hardware |
+| Blocked on | M5-07 and M5-08 need someone at the frame; battery operation needs the GPIO17 solder joint (O14) |
 
 Keep this table current: it is the first thing read when work resumes.
 
@@ -495,17 +495,19 @@ not start before this.
   than a hand-written D-Bus layer: discovery, info, pairing, commands and a
   chunked upload all worked from the host's adapter. Throughput is the problem
   it exposed: 0.08 KiB/s at MTU 23 with a round trip per chunk (T22).
-- [ ] **M5-03** Bluetooth prerequisites in the package: detect a controller that
-  presents the placeholder address `AA:AA:AA:AA:AA:AA` and report it as a
-  configuration error instead of advertising (T15); BlueZ settings; service
-  ordering.
-- [ ] **M5-04** Framing library as pure Python with test vectors in
-  `api/ble-test-vectors.json`.
+- [x] **M5-03** Bluetooth prerequisites: a controller with the placeholder
+  address `AA:AA:AA:AA:AA:AA` is reported and not advertised (tested against a
+  fake sysfs); the package Recommends `bluez` and `bluez-firmware`; the unit is
+  ordered after `bluetooth.service` but does not require it, so a frame without
+  a controller still runs. Measured on the frame: real address
+  `B8:27:EB:13:AC:30` once `bluez-firmware` was installed.
+- [x] **M5-04** Framing library as pure Python with test vectors in
+  `api/ble-test-vectors.json`; the app and the tools share them.
 - [x] **M5-05** GATT server and the tunnel into the application; session
   authentication; a queue so the write handler never blocks the radio. The
   transport optimisations in T22 are still open.
-- [ ] **M5-06** `tools/ble_client.py`: run any API call or upload a photo
-  over BLE from the dev machine.
+- [x] **M5-06** `tools/ble_client.py`: any API call, photo upload, MTU probing,
+  windowed pipelining and a benchmark, run from the dev machine.
 - [~] **M5-07 (hands)** Wi-Fi control moved into the service, so
   `wifi.status`, `wifi.scan` and `wifi.join` work over the tunnel with the
   passphrase sealed to the pairing key. Validated live against the frame for
@@ -519,8 +521,10 @@ not start before this.
   takes about fifteen seconds (T22). Resume after a dropped connection is
   implemented by offset but not yet exercised; the panel-sized JPEG size the
   app should send is still to be chosen.
-- [ ] **M5-09** Wi-Fi and BLE active together on the shared radio: check for
-  stalls.
+- [x] **M5-09** Wi-Fi and BLE together on the shared radio: uploads, commands
+  and a Wi-Fi scan all completed while the frame was associated, with no stall
+  in either direction. The scan itself takes ~13 s; the event loop keeps
+  serving because it runs in a thread.
 
 *Done when:* using only BLE from the dev machine, a frame with no Wi-Fi is
 provisioned and displays an uploaded photo.
