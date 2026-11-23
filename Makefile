@@ -81,7 +81,7 @@ api-test: ## Run the Bruno collection against a fresh simulator
 		-e PYTHONPATH=/src/backend/src -e CLEI_FRAME_ROOT=/tmp/cf-bruno \
 		-e CLEI_FRAME_PAIRING_CODE=123456 $(DEV_IMAGE) \
 		bash -c 'rm -rf /tmp/cf-bruno; python3 -m clei_frame --sim --skip-ready' >/dev/null
-	@sleep 8
+	@./tools/wait-for-port.sh cf-api-test $(API_PORT) 60
 	@cd api-tests && npx -y @usebruno/cli run --env $(API_ENV); status=$$?; \
 		docker rm -f cf-api-test >/dev/null 2>&1; exit $$status
 

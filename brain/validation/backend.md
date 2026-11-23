@@ -62,3 +62,14 @@ speed, which is why the run lasted 94 s.
 - `resolvectl` on the development host cannot resolve `.local` (no nss-mdns);
   `tools/mdns-smoke.py` inside the container with `--network host` works and is
   the reliable way to check discovery.
+
+## Regression, 2026-11-23: the simulator would not start
+
+Moving Wi-Fi into the service assigned `service.wifi` before `Frame` had
+created `self.wifi`, so every start died with `AttributeError`. Nothing in the
+unit suite constructs `Frame`, and `make api-test` slept eight seconds and then
+reported only `ECONNREFUSED`, which is why CI showed twelve connection failures
+instead of a traceback.
+
+`make api-test` now waits for the port and prints the container's log when it
+exits early (`tools/wait-for-port.sh`), so the next such failure names itself.

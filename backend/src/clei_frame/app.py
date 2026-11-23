@@ -126,6 +126,8 @@ class Frame:
         self.service.pairing = self.pairing
         self.service.tokens = self.tokens
         self.service.on_paired = self._refresh_advertisement
+        self.wifi = detect_backend(self.paths.root)
+        self.secrets = SecretBox()
         self.service.wifi = self.wifi
         self.service.secrets = self.secrets
         # The tunnel is created even when disabled, so the tests and the CLI
@@ -138,8 +140,6 @@ class Frame:
             paired=self.tokens.any_paired(),
         )
         self.mdns = MdnsService(self.settings.api.port)
-        self.wifi = detect_backend(self.paths.root)
-        self.secrets = SecretBox()
         self.api = Api(
             self.service,
             self.tokens,
