@@ -89,8 +89,8 @@ api-test-pi: ## Run the collection against the frame; pass CODE=<code on the pan
 	@test -n "$(CODE)" || { echo "usage: make api-test-pi CODE=123456 (the code shown on the panel)" >&2; exit 1; }
 	@cd api-tests && npx -y @usebruno/cli run --env pi --env-var code=$(CODE)
 
-image: ## Build the SD card image
-	@echo "make image is not available yet; see task M6-04 in brain/plan.md" >&2; exit 1
+image: ## Build the flashable DietPi image (needs Docker and privileged access)
+	./image/build.sh
 
 clean: ## Remove caches and build outputs
 	rm -rf $(BACKEND)/.pytest_cache $(BACKEND)/.ruff_cache $(BACKEND)/.mypy_cache

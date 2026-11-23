@@ -3,9 +3,9 @@
 | | |
 | --- | --- |
 | Last updated | 2026-11-23 |
-| Current position | M6 is under way: package hardening and the image spike are done, including a live sandbox check on the frame. |
-| Next task | M6-04 (`image/build.sh`); the method and its pitfalls are in `image/README.md` |
-| Blocked on | M6-02, M6-07 and M6-08 need a second card and the user at the board; battery operation needs the GPIO17 solder joint (O14) |
+| Current position | M6: package hardening, the image spike and the image build are done. An ARMv6 image exists and is verified under emulation. |
+| Next task | M6-06 (SSH opt-in and image security) while M6-05 waits for a card; then M6-05's first boot |
+| Blocked on | M6-02, M6-05, M6-07 and M6-08 need a spare card and the user at the board; battery operation needs the GPIO17 solder joint (O14) |
 
 Keep this table current: it is the first thing read when work resumes.
 
@@ -547,11 +547,15 @@ provisioned and displays an uploaded photo.
   surfaced: `clei-frame-setup` dropped SPI/I2C lines when the Witty Pi was
   added to an existing block, and a build machine has no I²C bus to detect it
   (new `CLEI_FRAME_ASSUME_WITTYPI`, T23).
-- [ ] **M6-04** `image/build.sh`: pinned and verified base image, presets in
-  `dietpi.txt`, the `.deb` and its dependencies installed at build time
-  (including `bluez-firmware`, T15), `clei-frame-setup` applied, no
-  `apt autoremove` anywhere (T16), clean-up of logs, caches, host keys and
-  machine ID, shrink, compress, checksum.
+- [x] **M6-04** `image/build.sh`: the base is pinned by URL, date, SHA-256 and
+  a vendored signing key, and both checks run (T23). The `.deb` and
+  `bluez-firmware` are installed under `qemu-arm`, `clei-frame-setup --apply`
+  runs with the Witty Pi assumed, and there is no `apt autoremove` anywhere
+  (T16). Logs, caches, apt lists, SSH keys and the machine ID are cleared.
+  The script shrinks the filesystem, rewrites the partition table, truncates,
+  compresses with `xz` and writes a checksum; it also boots the daemon inside
+  the image and requires `/v1/info` to answer. Output: 255 MiB compressed,
+  1.47 GiB unpacked, about ten minutes per build.
 - [ ] **M6-05** First boot of a flashed card: unique ID and hostname,
   filesystem resize, new host keys, setup screen appears. Pre-seeding Wi-Fi
   through `dietpi-wifi.txt` still works.

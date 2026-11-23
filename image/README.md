@@ -1,7 +1,38 @@
 # Images
 
-Flashable DietPi images with `clei-frame` preinstalled. This directory starts
-as the M6-03 spike: the method is proven, the release pipeline is M6-04.
+Flashable DietPi images with `clei-frame` preinstalled.
+
+## Building
+
+```sh
+make image                 # build the package if needed, then the image
+./image/build.sh --deb clei-frame_0.1.0_all.deb
+./image/build.sh --keep-work
+```
+
+Outputs, in `build/image/` (ignored by git):
+
+```
+clei-frame_0.1.0_DietPi_RPi1-ARMv6-Trixie.img.xz
+clei-frame_0.1.0_DietPi_RPi1-ARMv6-Trixie.img.xz.sha256
+```
+
+A build takes about ten minutes on a desktop: four of them are `apt` under
+`qemu-arm`, the rest is compression. The compressed image is ~255 MiB; it
+unpacks to 1.47 GiB and grows to the card on first boot.
+
+Requirements on the build machine:
+
+- Docker, with permission to run `--privileged` containers (loop mounts and
+  chroot need it).
+- ARM emulation registered once:
+
+  ```sh
+  docker run --rm --privileged tonistiigi/binfmt --install arm
+  ```
+
+The script re-executes itself inside `clei-frame-image-tools`
+(`image/tools.Dockerfile`), so the tools it needs are pinned with the build.
 
 ## What was proven, 2026-11-23
 
@@ -49,19 +80,15 @@ is already enabled in `local-fs.target.wants`).
 The build must therefore **disable `dietpi-firstboot`**, or the first boot
 would reset the machine ID again and overwrite the settings applied here.
 
-## The spike recipe
+## What the script does
 
-Run on a host with Docker access; `qemu-arm` is registered through
-`tonistiigi/binfmt`. Everything after the download happens inside a
-privileged container, because loop mounts and chroot need it.
+1. Download the base image and verify it twice: SHA-256, then the detached
+   signature against the vendored key in `image/keys/dietpi.asc`. The
+   checksum alone would only prove the file matches a file on the same
+   server. The key fingerprint is pinned in `build.sh`; changing the base
+   means changing URL, checksum and key together.
 
-1. Register ARM emulation if `/proc/sys/fs/binfmt_misc/qemu-arm` is absent:
-
-   ```sh
-   docker run --rm --privileged tonistiigi/binfmt --install arm
-   ```
-
-2. Download and verify the image, then work on a copy:
+2. Unpack and work on a copy:
 
    ```sh
    xz -dk DietPi_RPi1-ARMv6-Trixie.img.xz
@@ -69,7 +96,7 @@ privileged container, because loop mounts and chroot need it.
    cp DietPi_RPi1-ARMv6-Trixie.img work.img
    ```
 
-3. Grow the root filesystem. The shipped root has only 19 MiB free; the
+2. Grow the root filesystem. The shipped root has only 19 MiB free; the
    package and its dependencies do not fit.
 
    ```sh
@@ -80,7 +107,7 @@ privileged container, because loop mounts and chroot need it.
    resize2fs /dev/loopXp2      # 850 MiB -> 2.9 GiB, 2 GiB free
    ```
 
-4. Mount both partitions and prepare a chroot:
+3. Mount both partitions and prepare a chroot:
 
    ```sh
    mount /dev/loopXp2 root
@@ -96,7 +123,7 @@ privileged container, because loop mounts and chroot need it.
    `/var/log` come from `fstab`; in a chroot the on-disk `/tmp` is `0755`, and
    `apt`'s `_apt` user fails with `Unable to mkstemp`.
 
-5. Install and configure inside the chroot:
+4. Install and configure inside the chroot.
 
    ```sh
    chroot root /bin/bash -eux -c '
@@ -108,7 +135,7 @@ privileged container, because loop mounts and chroot need it.
    '
    ```
 
-6. Mark it preinstalled, make it unique, and clean it:
+5. Mark it preinstalled, make it unique, and clean it.
 
    ```sh
    chroot root /bin/bash -eux -c '
@@ -123,8 +150,13 @@ privileged container, because loop mounts and chroot need it.
    '
    ```
 
-7. Unmount and keep the image. M6-04 adds shrinking, compressing and
-   checksums.
+6. Unmount, shrink the filesystem to its minimum, rewrite the partition
+   table to match, truncate the file, compress it with `xz` and write the
+   SHA-256 next to it. A read-only mount of the result checks that the
+   package, the service unit and stage `10` survived the shrink.
+
+7. Run the daemon inside the image under `qemu-arm` and require
+   `GET /v1/info` to answer before the image is accepted.
 
 ## Findings that shaped the package
 
@@ -147,11 +179,17 @@ The spike was worth running before writing `build.sh`:
   enabling it from the boot partition and the `-dev` variant.
 - **`/tmp` and `/var/log` are boot-time tmpfs**, which a chroot does not get.
 
-## Not done yet (M6-04 onwards)
+## Not done yet
 
-- Shrink the root filesystem and truncate the image after the install.
-- Compress, checksum, and verify the detached signature of the base image.
-- Preset `dietpi.txt`: Wi-Fi country, hostname policy, no update check at
-  boot, no serial console.
-- First boot on a real card (M6-05) and the ARMv6 hands-on run (M6-07).
-- ARMv8 image for the Zero 2 WH (M6-08).
+- First boot on a real card (M6-05); everything above is proven under
+  emulation, not on the Pi's bootloader.
+- Pre-seeding Wi-Fi through `dietpi-wifi.txt` is **not** applied: DietPi does
+  that in its first-boot service, which a preinstalled image disables. M6-05
+  has to decide how the preseed works, or say it does not.
+- SSH opt-in and a `-dev` variant (M6-06). SSH is currently off, with the
+  base image's shared keys removed.
+- ARMv8 image for the Zero 2 WH (M6-08); then the hands-on ARMv6 run (M6-07).
+- Reproducible builds: the base is pinned, but `apt` still resolves moving
+  package versions and file timestamps differ, so two builds do not produce
+  the same checksum. M6-09 should record the package set (or pin it) before
+  publishing checksums as a release artifact.

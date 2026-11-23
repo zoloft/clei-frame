@@ -68,7 +68,9 @@ same libraries the frame will run.
 | `make lint`, `make format` | Check, or apply, formatting and lint fixes |
 | `make test`, `make types` | Unit tests, type check |
 | `make logs`, `make pi` | Follow the daemon log, open a shell on the frame |
-| `make deb`, `make deploy`, `make hil`, `make api-test`, `make image` | Placeholders that fail with the task number until that milestone lands |
+| `make deb`, `make deploy` | Build the `.deb`, install it on the frame |
+| `make api-test` | Bruno collection against a throwaway simulator |
+| `make image` | Build the flashable DietPi image (Docker, privileged) |
 
 The container is the only supported way to run the backend's tests. If a
 command needs a new library, add the Debian package to
