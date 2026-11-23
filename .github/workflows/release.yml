@@ -31,9 +31,11 @@ jobs:
         run: |
           version=$(sed -n 's/^clei-frame (\([^)]*\)).*/\1/p' backend/debian/changelog | head -1)
           test -n "$version" || { echo "no version in backend/debian/changelog" >&2; exit 1; }
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "tag $GITHUB_REF_NAME does not match package version $version" >&2
-            exit 1
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            case "${GITHUB_REF_NAME#v}" in
+              "$version"|"$version"-*) ;;
+              *) echo "tag $GITHUB_REF_NAME does not match package version $version" >&2; exit 1 ;;
+            esac
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -150,6 +152,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A tag with a suffix (v0.1.0-rc1) is a pre-release: useful for
+          # hardware validation without spending the final version.
+          prerelease=()
+          case "$GITHUB_REF_NAME" in *-*) prerelease=(--prerelease) ;; esac
+
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" dist/* --clobber
           else
@@ -157,5 +164,6 @@ jobs:
               --verify-tag \
               --title "Clei Frame $GITHUB_REF_NAME" \
               --generate-notes \
+              "${prerelease[@]}" \
               dist/*
           fi
