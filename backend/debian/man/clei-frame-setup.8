@@ -37,6 +37,10 @@ Print nothing on success.
 .B CLEI_FRAME_SETUP_CONFIG
 Operate on this file instead of the real boot configuration. Used by the
 tests; also handy for a dry run.
+.TP
+.B CLEI_FRAME_ASSUME_WITTYPI
+Set to \fB1\fR to include the Witty Pi lines without probing I2C. Image
+builds use this, because the machine building the image has no board.
 .SH FILES
 .TP
 .I /boot/firmware/config.txt

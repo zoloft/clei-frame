@@ -134,3 +134,47 @@ def test_missing_file_is_not_an_error(tmp_path: Path) -> None:
 
 def test_unknown_argument_is_refused(dietpi_config: Path) -> None:
     assert run(dietpi_config, "--nonsense").returncode == 2
+
+
+def test_an_image_build_can_assume_a_witty_pi(bare_config: Path) -> None:
+    """No board to probe at build time; the image is for a frame, so it says so."""
+    environment = {
+        **os.environ,
+        "CLEI_FRAME_SETUP_CONFIG": str(bare_config),
+        "CLEI_FRAME_ASSUME_WITTYPI": "1",
+    }
+
+    result = subprocess.run(  # noqa: S603
+        [str(SCRIPT), "--apply"],
+        capture_output=True,
+        text=True,
+        env=environment,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    overlay = "dtoverlay=gpio-led,gpio=14,label=witty-txd,trigger=default-on"
+    assert counts(bare_config.read_text(), overlay) == 1
+
+
+def test_adding_the_witty_pi_keeps_the_other_lines(bare_config: Path) -> None:
+    """Regression: the second apply must not drop what the first one wrote.
+
+    A frame installed without the board gets the base lines; once the board is
+    detected, the same block is rebuilt. Treating lines inside the old block as
+    "already present" dropped the SPI and I2C lines, which would leave a panel
+    that no longer works after a re-run.
+    """
+    run(bare_config, "--apply")
+    environment = {
+        **os.environ,
+        "CLEI_FRAME_SETUP_CONFIG": str(bare_config),
+        "CLEI_FRAME_ASSUME_WITTYPI": "1",
+    }
+    subprocess.run(  # noqa: S603
+        [str(SCRIPT), "--apply"], capture_output=True, text=True, env=environment, check=False
+    )
+
+    text = bare_config.read_text()
+    for line in (*REQUIRED, "dtoverlay=gpio-led,gpio=14,label=witty-txd,trigger=default-on"):
+        assert counts(text, line) == 1, f"{line} appears {counts(text, line)} times"

@@ -3,9 +3,9 @@
 | | |
 | --- | --- |
 | Last updated | 2026-11-23 |
-| Current position | M5 is implemented and measured on the frame; only its two hands-on checks remain. |
-| Next task | M6-01 (package hardening); the reroute is parked with the hardware |
-| Blocked on | M5-07 and M5-08 need someone at the frame; battery operation needs the GPIO17 solder joint (O14) |
+| Current position | M6 is under way: package hardening and the image spike are done, including a live sandbox check on the frame. |
+| Next task | M6-04 (`image/build.sh`); the method and its pitfalls are in `image/README.md` |
+| Blocked on | M6-02, M6-07 and M6-08 need a second card and the user at the board; battery operation needs the GPIO17 solder joint (O14) |
 
 Keep this table current: it is the first thing read when work resumes.
 
@@ -531,17 +531,22 @@ provisioned and displays an uploaded photo.
 
 #### M6. Release engineering
 
-- [x] **M6-01** Package hardening: lintian clean or with written overrides.
-  It is clean with no overrides, including manual pages for all three
-  commands (`clei-frame`, `clei-framectl`, `clei-frame-setup`).
-  install, upgrade (data and settings kept), remove, purge all tested;
-  systemd sandboxing directives (T10).
+- [x] **M6-01** Package hardening. Lintian is clean with no overrides and
+  manual pages cover all three commands. Install, reinstall (the path
+  `make deploy` uses), remove and purge were exercised: data and settings
+  survive reinstall and remove, purge removes both. The unit is sandboxed
+  (T10); `PrivateTmp` stays off because it breaks `wpa_cli`'s control socket,
+  which Wi-Fi status and scanning use.
 - [ ] **M6-02 (hands)** Install test on Raspberry Pi OS 13 Lite, which
   exercises the NetworkManager backend. Needs a second SD card.
-- [ ] **M6-03** Image spike: reproduce the way DietPi builds its own
-  preinstalled editions (first-run setup performed inside a container at build
-  time, then marked so the first real boot only finalises) for ARMv6 under
-  emulation. Document it in `image/README.md`.
+- [x] **M6-03** Image spike: reproduced DietPi's preinstalled-edition method
+  for ARMv6 under `qemu-arm` in a privileged container. The package installs,
+  the daemon runs and answers `/v1/info` under emulation, and the image is
+  marked stage 10 with firstboot disabled. Documented in `image/README.md`
+  with the base image pin and the measured obstacles. Two package defects
+  surfaced: `clei-frame-setup` dropped SPI/I2C lines when the Witty Pi was
+  added to an existing block, and a build machine has no I²C bus to detect it
+  (new `CLEI_FRAME_ASSUME_WITTYPI`, T23).
 - [ ] **M6-04** `image/build.sh`: pinned and verified base image, presets in
   `dietpi.txt`, the `.deb` and its dependencies installed at build time
   (including `bluez-firmware`, T15), `clei-frame-setup` applied, no

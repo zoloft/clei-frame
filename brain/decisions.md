@@ -100,6 +100,12 @@ It must set the clock, power off, rewrite Wi-Fi configuration, change the
 hostname and register with BlueZ. A privilege-separated helper is a hardening
 task for later, not a prerequisite.
 
+The first sandbox is in the unit: no new privileges, read-only `/usr`, `/boot`
+and `/etc` except the four files it writes, no home, no kernel tuning, no
+namespaces. `PrivateTmp` is deliberately **not** used: with a private `/tmp`,
+`wpa_cli`'s control socket times out ("STATUS command timed out"), which
+breaks Wi-Fi status and scanning. Measured on the frame, 2026-11-23.
+
 ### T11. Power management degrades to "none" without a Witty Pi
 
 If no Witty Pi answers at `0x08` the daemon never powers off. This is what
@@ -205,3 +211,25 @@ up at a cap just past the measured time for that mode (normal 30 s, medium
 20 s, fast 15 s), warn, and power the panel down anyway: hanging the frame is
 worse than a doubtful refresh.
 
+
+### T23. Images are prepared from a pinned DietPi base under emulation
+
+The release image is a pinned DietPi ARMv6/ARMv8 release, not a hand-built
+root filesystem. It is prepared on an x86 machine with Docker and `qemu-arm`:
+the root filesystem is grown, the package and its dependencies are installed
+in a chroot, the boot configuration is applied, then the image is marked as
+already set up (`.install_stage` = 10, `dietpi-firstboot` disabled) so the
+first boot only resizes, creates the swap file and continues.
+
+Consequences:
+
+- The base image is pinned by URL, date and checksum; its detached signature
+  is verified as well, because the checksum comes from the same server.
+- Builds run without a board, so `clei-frame-setup` accepts
+  `CLEI_FRAME_ASSUME_WITTYPI=1`. A normal package install still probes I²C.
+- The image is for a frame: the Witty Pi TXD overlay is always included and
+  DietPi's serial console is disabled, since both want GPIO14.
+- SSH is off and the base image's shared host keys are removed (M6-06 defines
+  the opt-in and the `-dev` variant).
+- Preparing the image needs a privileged container for loop mounts and
+  chroot; that is a build-machine requirement, not a runtime one.

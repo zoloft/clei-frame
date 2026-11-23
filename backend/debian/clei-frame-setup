@@ -57,6 +57,9 @@ say() { [ "$quiet" -eq 1 ] || echo "$@"; }
 # that has one: on boards where GPIO14 carries the serial console, claiming it
 # as an LED would break that console.
 has_witty_pi() {
+    # An image is built on a machine with no board to probe; the image is for
+    # a frame, so the build says so rather than guessing from a missing I2C bus.
+    [ "${CLEI_FRAME_ASSUME_WITTYPI:-0}" = 1 ] && return 0
     python3 - <<'PY' >/dev/null 2>&1
 from smbus2 import SMBus
 try:
@@ -84,7 +87,25 @@ block_lines() {
     sed -n "/^$BEGIN\$/,/^$END\$/p" "$CONFIG" | sed '1d;$d'
 }
 
+block_is_current() {
+    # The block is rebuilt from missing_lines, so it is current exactly when
+    # it already holds that set: no line is missing and none is stale.
+    [ "$(missing_lines)" = "$(block_lines)" ]
+}
+
 missing_lines() {
+    # Required lines not present outside the block. Lines that live only
+    # inside it must be listed again or they disappear when the block is
+    # rebuilt (which is how adding the Witty Pi used to drop SPI and I2C).
+    present=$(without_block | sed 's/[[:space:]]*$//')
+    for line in $(required_lines); do
+        printf '%s\n' "$present" | grep -qxF "$line" && continue
+        echo "$line"
+    done
+}
+
+absent_lines() {
+    # For reporting: required lines that are nowhere in the file.
     present=$(without_block | sed 's/[[:space:]]*$//')
     block=$(block_lines || true)
     for line in $(required_lines); do
@@ -113,17 +134,21 @@ write_block() {
 
 case "$mode" in
     check)
-        missing=$(missing_lines)
-        if [ -z "$missing" ]; then
+        if block_is_current; then
             say "boot configuration is complete ($CONFIG)"
             exit 0
         fi
-        say "missing from $CONFIG:"
-        printf '  %s\n' $missing
+        missing=$(absent_lines)
+        if [ -n "$missing" ]; then
+            say "missing from $CONFIG:"
+            printf '  %s\n' $missing
+        else
+            say "the Clei Frame block in $CONFIG is out of date (run --apply)"
+        fi
         exit 1
         ;;
     apply)
-        if [ -z "$(missing_lines)" ]; then
+        if block_is_current; then
             say "boot configuration already complete ($CONFIG)"
             exit 0
         fi
