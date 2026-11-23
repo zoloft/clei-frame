@@ -37,6 +37,12 @@ override_dh_auto_install:
 	install -d debian/clei-frame/usr/share/doc/clei-frame
 	install -m 0644 ../README.md debian/clei-frame/usr/share/doc/clei-frame/README.md
 
+	install -d debian/clei-frame/usr/share/man/man1 debian/clei-frame/usr/share/man/man8
+	install -m 0644 debian/man/clei-frame.1 debian/man/clei-framectl.1 \
+		debian/clei-frame/usr/share/man/man1/
+	install -m 0644 debian/man/clei-frame-setup.8 \
+		debian/clei-frame/usr/share/man/man8/
+
 override_dh_clean:
 	rm -rf build
 	dh_clean

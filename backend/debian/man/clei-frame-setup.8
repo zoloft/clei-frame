@@ -1,0 +1,50 @@
+.TH CLEI-FRAME-SETUP 8 "2026-11-23" "clei-frame 0.1.0" "System Manager's Manual"
+.SH NAME
+clei-frame-setup \- keep the Raspberry Pi boot configuration a Clei Frame needs
+.SH SYNOPSIS
+.B clei-frame-setup
+\fB\-\-check\fR | \fB\-\-apply\fR | \fB\-\-revert\fR
+[\fB\-\-quiet\fR]
+.SH DESCRIPTION
+The panel needs SPI, I2C, and no chip select on SPI0. A Witty Pi also needs
+GPIO14 held high at boot, or the power board cuts power before the system is
+up (T18). These settings live in \fB/boot/firmware/config.txt\fR.
+.PP
+.B clei-frame-setup
+adds only the lines that are missing, between a marked BEGIN/END block, and
+never duplicates a line that already exists elsewhere in the file: some
+overlays break when applied twice, and a repeated \fBdtparam\fR silently wins
+over nothing at all. It writes a backup next to the file before the first
+change.
+.PP
+The package's post-install script runs \fB\-\-apply\fR. A reboot is needed for
+the changes to take effect. Running it by hand is safe.
+.SH OPTIONS
+.TP
+.B \-\-check
+Report the lines that are missing and exit non-zero if there are any.
+.TP
+.B \-\-apply
+Add the missing lines. Does nothing when the configuration is already complete.
+.TP
+.B \-\-revert
+Remove the managed block, leaving the rest of the file untouched.
+.TP
+.B \-\-quiet
+Print nothing on success.
+.SH ENVIRONMENT
+.TP
+.B CLEI_FRAME_SETUP_CONFIG
+Operate on this file instead of the real boot configuration. Used by the
+tests; also handy for a dry run.
+.SH FILES
+.TP
+.I /boot/firmware/config.txt
+Boot configuration on current Raspberry Pi OS. \fB/boot/config.txt\fR is used
+when the former does not exist.
+.TP
+.I /boot/firmware/config.txt.clei-frame-backup
+The file as it was before the first change.
+.SH SEE ALSO
+.BR clei-frame (1),
+.BR clei-framectl (1)

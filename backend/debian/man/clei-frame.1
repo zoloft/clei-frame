@@ -1,0 +1,59 @@
+.TH CLEI-FRAME 1 "2026-11-23" "clei-frame 0.1.0" "User Commands"
+.SH NAME
+clei-frame \- daemon for an e-ink photo frame
+.SH SYNOPSIS
+.B clei-frame
+[\fB\-\-sim\fR]
+[\fB\-\-skip-ready\fR]
+[\fB\-\-log-level\fR \fILEVEL\fR]
+.SH DESCRIPTION
+.B clei-frame
+owns the panel, stores the photo library and serves one API over HTTP on the
+local network and over Bluetooth Low Energy. It runs as a system service
+(\fBclei-frame.service\fR) and is not usually started by hand.
+.PP
+On startup it shows the pairing code on the panel until a device has paired,
+or the current photo once one has. Buttons on the panel step through the
+library and can ask the Witty Pi to cut power.
+.PP
+The same operations are available without the network through
+.BR clei-framectl (1),
+which talks to the daemon over a Unix socket.
+.SH OPTIONS
+.TP
+.B \-\-sim
+Write frames to files instead of driving the panel, and accept every hardware
+operation. Intended for development and for the test suite.
+.TP
+.B \-\-skip-ready
+Do not show the ready dialogue on start. Skips one ~23 second panel refresh.
+.TP
+.B \-\-log-level \fILEVEL\fR
+One of \fBDEBUG\fR, \fBINFO\fR, \fBWARNING\fR or \fBERROR\fR. The default is
+\fBINFO\fR.
+.TP
+.B \-\-version
+Print the version and exit.
+.SH ENVIRONMENT
+.TP
+.B CLEI_FRAME_ROOT
+Root directory for state, used by the test suite instead of
+\fB/var/lib/clei-frame\fR.
+.TP
+.B CLEI_FRAME_PAIRING_CODE
+A fixed pairing code. Honoured only together with \fB\-\-sim\fR; on a frame
+the code is always random.
+.SH FILES
+.TP
+.I /etc/clei-frame/config.toml
+Settings: panel, API port, buttons, power thresholds, Bluetooth.
+.TP
+.I /var/lib/clei-frame
+Database and photo library.
+.TP
+.I /run/clei-frame/api.sock
+Control socket used by \fBclei-framectl\fR.
+.SH SEE ALSO
+.BR clei-framectl (1),
+.BR clei-frame-setup (8),
+.BR journalctl (1)

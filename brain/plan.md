@@ -531,7 +531,9 @@ provisioned and displays an uploaded photo.
 
 #### M6. Release engineering
 
-- [ ] **M6-01** Package hardening: lintian clean or with written overrides;
+- [x] **M6-01** Package hardening: lintian clean or with written overrides.
+  It is clean with no overrides, including manual pages for all three
+  commands (`clei-frame`, `clei-framectl`, `clei-frame-setup`).
   install, upgrade (data and settings kept), remove, purge all tested;
   systemd sandboxing directives (T10).
 - [ ] **M6-02 (hands)** Install test on Raspberry Pi OS 13 Lite, which

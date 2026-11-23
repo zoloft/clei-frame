@@ -1,0 +1,73 @@
+.TH CLEI-FRAMECTL 1 "2026-11-23" "clei-frame 0.1.0" "User Commands"
+.SH NAME
+clei-framectl \- control a running Clei Frame from the local machine
+.SH SYNOPSIS
+.B clei-framectl
+[\fB\-\-json\fR]
+\fICOMMAND\fR
+[\fIARGS\fR]
+.SH DESCRIPTION
+.B clei-framectl
+sends one command to the daemon over the Unix control socket and prints the
+answer. It works without Wi-Fi, which makes it the tool for getting a frame
+back after a network change.
+.PP
+Every command is also available over HTTP and Bluetooth; this is the local
+form, and it needs root (or the group that owns the socket).
+.SH OPTIONS
+.TP
+.B \-\-json
+Print the daemon's reply as JSON instead of a human-readable summary.
+.TP
+.B \-\-socket \fIPATH\fR
+Control socket to use. Defaults to \fB/run/clei-frame/api.sock\fR.
+.SH COMMANDS
+.TP
+.B status
+What the frame is doing: hostname, version, photos, the current photo and the
+power-off countdown.
+.TP
+.B photos list
+List the library.
+.TP
+.B photos add \fIPATH\fR [\fB\-\-title\fR \fITEXT\fR]
+Add a photo, resizing it to the panel as the API would.
+.TP
+.B photos delete \fIID\fR
+Remove a photo by id.
+.TP
+.B photos current
+Draw the current photo again.
+.TP
+.B display show \fIID\fR
+Show one photo by id.
+.TP
+.B display next
+Show the next photo.
+.TP
+.B display previous
+Show the previous photo.
+.TP
+.B display test-pattern
+Draw colour bars, useful when checking a panel or a new ribbon cable.
+.TP
+.B pairing start
+Open a pairing window and show its code on the panel.
+.TP
+.B power status
+Report what the Witty Pi sees: input voltage, cut delay, low-voltage threshold.
+.TP
+.B screen ready [\fB\-\-detail\fR \fITEXT\fR]
+Draw the ready dialogue.
+.TP
+.B screen info [\fB\-\-title\fR \fITEXT\fR] [\fILINE\fR ...]
+Draw a panel of facts.
+.SH EXAMPLES
+.nf
+clei-framectl status
+clei-framectl photos add holiday.jpg --title Holiday
+clei-framectl display test-pattern
+.fi
+.SH SEE ALSO
+.BR clei-frame (1),
+.BR clei-frame-setup (8)
