@@ -99,7 +99,9 @@ jobs:
           path: |
             build/image/DietPi_*.img.xz
             build/image/DietPi_*.img.xz.asc
-          key: dietpi-base-${{ matrix.name }}
+          # build.sh contains the pinned hash, so changing the pin also
+          # changes the cache key instead of restoring an older base.
+          key: dietpi-base-${{ matrix.name }}-${{ hashFiles('image/build.sh') }}
 
       - name: Build the image
         run: ./image/build.sh --deb "$(ls clei-frame_*_all.deb | head -1)" ${{ matrix.args }}

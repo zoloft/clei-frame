@@ -54,8 +54,8 @@ done
 case $ARM in
     armv6)
         BASE_NAME=DietPi_RPi1-ARMv6-Trixie
-        BASE_DATE=2026-11-22
-        BASE_SHA256=f95e0315df7d28d3514aaa03fd28759d5afd4666d7b3a358dd9269bdde93f79e
+        BASE_DATE=2026-11-23
+        BASE_SHA256=9cc2b7bb651a06cd6bcf60c9d76c1952fc25d8e562131b5a366f91a469e98f08
         EMULATOR=qemu-arm
         ;;
     armv8)
@@ -151,6 +151,12 @@ trap cleanup EXIT
 # -- base image: download, checksum, signature -------------------------------
 
 log "base image $BASE_NAME ($BASE_DATE)"
+# A cached copy from an older pin (DietPi rebuilds images in place) must not
+# be used silently: drop it and fetch the one the pin names.
+if [ -f "$BASE_XZ" ] && ! echo "$BASE_SHA256  $BASE_XZ" | sha256sum -c - >/dev/null 2>&1; then
+    echo "cached base does not match the pin; downloading it again"
+    rm -f "$BASE_XZ" "$BASE_ASC"
+fi
 if [ ! -f "$BASE_XZ" ]; then
     curl -fL --retry 3 -o "$BASE_XZ.part" "$BASE_URL"
     mv "$BASE_XZ.part" "$BASE_XZ"

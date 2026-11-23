@@ -55,11 +55,18 @@ answers the API.
 
 | | |
 | --- | --- |
-| Image | `DietPi_RPi1-ARMv6-Trixie.img.xz` |
+| Image (ARMv6) | `DietPi_RPi1-ARMv6-Trixie.img.xz`, built 2026-11-23 |
+| Image (ARMv8) | `DietPi_RPi234-ARMv8-Trixie.img.xz`, built 2026-11-22 |
 | Source | <https://dietpi.com/downloads/images/> |
-| SHA-256 | `f95e0315df7d28d3514aaa03fd28759d5afd4666d7b3a358dd9269bdde93f79e` |
+| SHA-256 (ARMv6) | `9cc2b7bb651a06cd6bcf60c9d76c1952fc25d8e562131b5a366f91a469e98f08` |
+| SHA-256 (ARMv8) | `eb60e9b6afe90ee1173ed03cd9115c09da93b902a846d1ee25366f37ade56779` |
 | Unpacked | 979 MiB, MBR: 128 MiB FAT boot + 850 MiB ext4 root |
 | Debian | 13 (trixie), DietPi 9.x |
+
+DietPi rebuilds these files in place under the same name; the ARMv6 image
+changed on 2026-11-23. A build refuses a base whose hash does not match the
+pin, and deliberately re-downloads rather than silently using a cached older
+copy. Updating the pin means checking the new signature too.
 
 M6-04 must pin this by date **and** verify the detached signature
 (`.img.xz.asc`) as well as the checksum; the checksum file comes from the same
