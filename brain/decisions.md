@@ -233,3 +233,22 @@ Consequences:
   the opt-in and the `-dev` variant).
 - Preparing the image needs a privileged container for loop mounts and
   chroot; that is a build-machine requirement, not a runtime one.
+
+### T24. SSH is off, key-only, and opt-in through the boot partition
+
+No network service accepts a password. Dropbear is disabled in release
+images and always runs with `-s`, which refuses password logins; the image's
+`ssh-opt-in` unit runs at every boot and decides whether the door exists.
+Creating a file named `ssh` on the boot partition enables it, and an
+`authorized_keys` file next to it is installed for root; removing `ssh`
+disables it again. Host keys are generated on the device, so no two images
+share them.
+
+The `-dev` image pre-seeds `ssh` and `authorized_keys` from the building
+user's public key (or `--ssh-key`), which makes development access possible
+without a console.
+
+Console login still uses DietPi's default password. That is physical access,
+not network access, and it keeps a recovery path; locking the accounts would
+make a misconfigured image unrecoverable without a card reader. M6-10 tells
+the user to change it.

@@ -1,0 +1,15 @@
+[Unit]
+Description=Enable SSH when the boot partition asks for it
+Documentation=https://github.com/zoloft/clei-frame
+After=local-fs.target
+# No ordering against dropbear.service: Dropbear ships disabled and this
+# script starts it, so ordering would make the start job wait for this unit
+# while this unit waits for the start.
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/clei-frame/ssh-opt-in
+
+[Install]
+WantedBy=multi-user.target

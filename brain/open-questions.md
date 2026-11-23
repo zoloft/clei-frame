@@ -47,14 +47,6 @@ record the answer as a decision in [`decisions.md`](decisions.md).
   so the cost can be felt rather than read.
 - **Needed by:** M2-16.
 
-### O5. Do release images ship with SSH disabled?
-
-- **Why it matters:** DietPi images have well-known default passwords. An
-  image others can flash should not be reachable with them.
-- **Recommendation:** SSH off by default, enabled by placing a file on the
-  boot partition; a separate `-dev` image with SSH on.
-- **Needed by:** M6-06.
-
 ### O6. Does HTTP on the LAN need TLS in the first release?
 
 - **Why it matters:** without TLS, the access token crosses the local network
@@ -127,3 +119,4 @@ record the answer as a decision in [`decisions.md`](decisions.md).
 | O2 | Licence | MIT | 2026-11-19 | D13 |
 | O7 | Access to a Mac, an iPhone and an Apple developer account | Mac and iPhone available; no developer account yet, deferred (see O8) | 2026-11-19 | D16 |
 | O3 | Is a hardware change acceptable if the panel will not work otherwise? | Not needed for the panel itself, but the same pin blocks SYS_UP: see O14 | 2026-11-19 | T17, T20 |
+| O5 | Do release images ship with SSH disabled? | Yes: key-only, off unless a file on the boot partition asks for it; a `-dev` image pre-seeds a key | 2026-11-23 | T24 |

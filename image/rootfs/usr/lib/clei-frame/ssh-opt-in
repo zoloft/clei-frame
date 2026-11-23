@@ -1,0 +1,59 @@
+#!/bin/sh
+# Enable SSH only when the boot partition asks for it, and never with a
+# password.
+#
+# A release image boots with SSH off. Dropping a file named "ssh" onto the
+# boot partition (the FAT partition visible when the card is in a card reader)
+# turns it on at the next boot; removing the file turns it off again. Public
+# keys are read from "authorized_keys" next to it.
+#
+# Host keys are generated here rather than shipped, so no two images share
+# one. Password logins are disabled in /etc/default/dropbear ("-s"); the
+# account passwords are locked at build time. The only way in is a key the
+# owner put on the boot partition.
+set -eu
+
+ROOT=${CLEI_FRAME_SSH_ROOT:-}
+SYSTEMCTL=${CLEI_FRAME_SYSTEMCTL:-systemctl}
+DROPBEARKEY=${CLEI_FRAME_DROPBEARKEY:-dropbearkey}
+
+boot=
+for candidate in "$ROOT/boot/firmware" "$ROOT/boot"; do
+    if [ -d "$candidate" ]; then
+        boot=$candidate
+        break
+    fi
+done
+if [ -z "$boot" ]; then
+    echo "ssh-opt-in: no boot partition found; leaving SSH alone" >&2
+    exit 0
+fi
+
+if [ ! -e "$boot/ssh" ]; then
+    # Also stops a running server if the owner removed the file.
+    "$SYSTEMCTL" --no-block disable --now dropbear.service >/dev/null 2>&1 || true
+    echo "ssh-opt-in: SSH is off (create $boot/ssh and $boot/authorized_keys to enable)"
+    exit 0
+fi
+
+keys=$ROOT/etc/dropbear
+mkdir -p "$keys"
+for type in rsa ecdsa ed25519; do
+    key=$keys/dropbear_${type}_host_key
+    [ -f "$key" ] && continue
+    "$DROPBEARKEY" -t "$type" -f "$key" >/dev/null
+done
+
+if [ -f "$boot/authorized_keys" ]; then
+    install -d -m 0700 "$ROOT/root/.ssh"
+    install -m 0600 "$boot/authorized_keys" "$ROOT/root/.ssh/authorized_keys"
+    echo "ssh-opt-in: installed $(wc -l < "$boot/authorized_keys") root key(s)"
+else
+    echo "ssh-opt-in: SSH is on but no $boot/authorized_keys; nobody can log in" >&2
+fi
+
+"$SYSTEMCTL" enable dropbear.service >/dev/null 2>&1 || true
+# Non-blocking: this unit is part of the boot transaction, and waiting for
+# another unit to start would make boot depend on the network.
+"$SYSTEMCTL" --no-block start dropbear.service >/dev/null 2>&1 || true
+echo "ssh-opt-in: SSH is on (key authentication only)"

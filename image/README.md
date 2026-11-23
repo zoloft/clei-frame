@@ -158,6 +158,31 @@ would reset the machine ID again and overwrite the settings applied here.
 7. Run the daemon inside the image under `qemu-arm` and require
    `GET /v1/info` to answer before the image is accepted.
 
+## SSH
+
+Release images boot with SSH **off**. There is no password login in any case:
+Dropbear runs with `-s`, and nothing else on the network accepts a password.
+
+To turn it on, put two files at the root of the boot partition (the FAT
+partition that mounts on your computer when the card is inserted):
+
+```
+ssh                     an empty file, the switch
+authorized_keys         one or more public keys, one per line
+```
+
+At the next boot `ssh-opt-in` generates fresh host keys for that device,
+installs the keys for `root`, and starts Dropbear. Removing `ssh` turns it off
+again on the following boot. Without `authorized_keys`, SSH starts but nobody
+can log in, which is the safe failure.
+
+Console login still uses DietPi's default password; change it on a new frame
+if physical access matters. It is not reachable over the network.
+
+Development images (`./image/build.sh --dev`, or `--ssh-key PATH`) pre-seed
+`ssh` and `authorized_keys` with the building user's public key, and are named
+`...-dev.img.xz`. They still refuse password logins.
+
 ## Findings that shaped the package
 
 The spike was worth running before writing `build.sh`:
@@ -186,8 +211,8 @@ The spike was worth running before writing `build.sh`:
 - Pre-seeding Wi-Fi through `dietpi-wifi.txt` is **not** applied: DietPi does
   that in its first-boot service, which a preinstalled image disables. M6-05
   has to decide how the preseed works, or say it does not.
-- SSH opt-in and a `-dev` variant (M6-06). SSH is currently off, with the
-  base image's shared keys removed.
+- The first boot after flipping the `ssh` file is untested on hardware, like
+  the rest of the first boot (M6-05).
 - ARMv8 image for the Zero 2 WH (M6-08); then the hands-on ARMv6 run (M6-07).
 - Reproducible builds: the base is pinned, but `apt` still resolves moving
   package versions and file timestamps differ, so two builds do not produce

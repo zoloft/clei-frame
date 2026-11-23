@@ -3,8 +3,8 @@
 | | |
 | --- | --- |
 | Last updated | 2026-11-23 |
-| Current position | M6: package hardening, the image spike and the image build are done. An ARMv6 image exists and is verified under emulation. |
-| Next task | M6-06 (SSH opt-in and image security) while M6-05 waits for a card; then M6-05's first boot |
+| Current position | M6: release and `-dev` ARMv6 images build, with SSH key-only and off in release. Both verified under emulation. |
+| Next task | M6-10 (user documentation) while M6-05's first boot waits for a spare card |
 | Blocked on | M6-02, M6-05, M6-07 and M6-08 need a spare card and the user at the board; battery operation needs the GPIO17 solder joint (O14) |
 
 Keep this table current: it is the first thing read when work resumes.
@@ -559,9 +559,14 @@ provisioned and displays an uploaded photo.
 - [ ] **M6-05** First boot of a flashed card: unique ID and hostname,
   filesystem resize, new host keys, setup screen appears. Pre-seeding Wi-Fi
   through `dietpi-wifi.txt` still works.
-- [ ] **M6-06** Image security (O5): no default password usable over the
-  network; SSH off unless enabled by a file on the boot partition; a `-dev`
-  variant with SSH on.
+- [x] **M6-06** Image security (O5, T24): no password is accepted over the
+  network. Dropbear is off in release images, runs with `-s` (passwords
+  refused), and is enabled only by an `ssh` file on the boot partition, with
+  `authorized_keys` beside it. Host keys are generated on the device. The
+  `-dev` image pre-seeds the building user's key. Verified by mounting both
+  images and running the opt-in with a stand-in `systemctl`: release logs the
+  disable call and creates no keys; dev installs three host keys and the
+  authorised key.
 - [ ] **M6-07 (hands)** ARMv6 image: flash a spare card, boot the dev board,
   provision over BLE, push a photo.
 - [ ] **M6-08 (hands)** ARMv8 image on the Zero 2 WH, including a rerun of the

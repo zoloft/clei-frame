@@ -3,6 +3,7 @@
 #
 #   ./image/build.sh                 build the package if needed, then the image
 #   ./image/build.sh --deb PATH      use an existing package
+#   ./image/build.sh --dev           SSH on with your ~/.ssh key, image named -dev
 #   ./image/build.sh --keep-work     keep the uncompressed image
 #
 # The host needs Docker and ARM emulation. The script re-executes itself inside
@@ -33,12 +34,16 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 inside=0
 deb=
 keep=0
+dev=0
+ssh_key=
 while [ $# -gt 0 ]; do
     case $1 in
         --inside) inside=1; shift ;;
         --deb) deb=${2:?--deb needs a path}; shift 2 ;;
         --keep-work) keep=1; shift ;;
-        -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --dev) dev=1; shift ;;
+        --ssh-key) ssh_key=${2:?--ssh-key needs a path}; shift 2 ;;
+        -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -67,6 +72,15 @@ if [ "$inside" -eq 0 ]; then
     fi
     [ -f "$deb" ] || die "no package at $deb"
 
+    if (( dev )); then
+        if [ -z "$ssh_key" ]; then
+            ssh_key=$(ls "$HOME"/.ssh/id_*.pub 2>/dev/null | head -1 || true)
+        fi
+        [ -n "$ssh_key" ] && [ -f "$ssh_key" ] \
+            || die "--dev needs a public key: pass --ssh-key PATH or create ~/.ssh/id_*.pub"
+        cp "$ssh_key" "$WORK/dev-authorized_keys"
+    fi
+
     mkdir -p "$WORK"
     cp "$deb" "$WORK/"
 
@@ -82,6 +96,7 @@ if [ "$inside" -eq 0 ]; then
         -v "$REPO":/repo:ro \
         -v "$WORK":/work \
         -e CLEI_FRAME_DEB="$(basename "$deb")" \
+        -e CLEI_FRAME_DEV="$dev" \
         -e CLEI_FRAME_OWNER="$(id -u):$(id -g)" \
         "$TOOLBOX" bash /repo/image/build.sh "${args[@]}" || status=$?
 
@@ -100,8 +115,11 @@ IMG=$WORK/clei-frame.img
 MOUNT=$WORK/root
 BASE_XZ=$WORK/$BASE_NAME.img.xz
 BASE_ASC=$WORK/$BASE_NAME.img.xz.asc
+DEV=${CLEI_FRAME_DEV:-0}
 VERSION=$(dpkg-deb -f "$DEB" Version)
-OUT=$WORK/clei-frame_${VERSION}_${BASE_NAME}.img.xz
+SUFFIX=
+if (( DEV )); then SUFFIX=-dev; fi
+OUT=$WORK/clei-frame_${VERSION}_${BASE_NAME}${SUFFIX}.img.xz
 
 cleanup() {
     for path in "$MOUNT/tmp" "$MOUNT/var/log" "$MOUNT/dev/pts" "$MOUNT/dev" "$MOUNT/proc" "$MOUNT/sys"; do
@@ -153,6 +171,20 @@ mount -t tmpfs -o size=50M,nodev,nosuid tmpfs "$MOUNT/var/log"
 cp /etc/resolv.conf "$MOUNT/etc/resolv.conf"
 install -m 0644 "$DEB" "$MOUNT/tmp/clei-frame.deb"
 
+# Image-only files: SSH opt-in is a boot policy, not part of the .deb.
+install -d "$MOUNT/usr/lib/clei-frame"
+install -m 0755 /repo/image/rootfs/usr/lib/clei-frame/ssh-opt-in \
+    "$MOUNT/usr/lib/clei-frame/ssh-opt-in"
+install -m 0644 /repo/image/rootfs/etc/systemd/system/clei-frame-ssh-opt-in.service \
+    "$MOUNT/etc/systemd/system/clei-frame-ssh-opt-in.service"
+ln -sf /etc/systemd/system/clei-frame-ssh-opt-in.service \
+    "$MOUNT/etc/systemd/system/multi-user.target.wants/clei-frame-ssh-opt-in.service"
+
+if (( DEV )); then
+    install -m 0600 /work/dev-authorized_keys "$MOUNT/boot/firmware/authorized_keys"
+    : > "$MOUNT/boot/firmware/ssh"
+fi
+
 chroot "$MOUNT" /bin/bash -euxo pipefail -c '
     export DEBIAN_FRONTEND=noninteractive
 
@@ -174,8 +206,17 @@ chroot "$MOUNT" /bin/bash -euxo pipefail -c '
     rm -f /etc/systemd/system/multi-user.target.wants/dietpi-firstboot.service
     echo 10 > /boot/dietpi/.install_stage
 
-    # SSH is off in the release image (M6-06). Its unit has no key generation,
-    # and the base image ships shared keys, so both the unit and the keys go.
+    # SSH is off unless the boot partition asks for it (M6-06), and it is
+    # always key-only: "-s" makes Dropbear refuse passwords, so the base
+    # default password is not usable over the network even when the
+    # owner enables SSH. Console login keeps working for recovery.
+    if [ -f /etc/default/dropbear ]; then
+        sed -i "s/^#*DROPBEAR_EXTRA_ARGS=.*/DROPBEAR_EXTRA_ARGS=\"-s\"/" /etc/default/dropbear
+    else
+        echo "DROPBEAR_EXTRA_ARGS=\"-s\"" > /etc/default/dropbear
+    fi
+    # Its unit has no key generation and the base ships shared keys, so both
+    # the enablement and the keys go; ssh-opt-in starts it and makes new keys.
     rm -f /etc/systemd/system/multi-user.target.wants/dropbear.service
     rm -rf /etc/dropbear
 
@@ -189,8 +230,18 @@ chroot "$MOUNT" /bin/bash -euxo pipefail -c '
     # -- checks: the image says what it is, and the daemon runs -------------
     test "$(cat /boot/dietpi/.install_stage)" = 10
     test -L /etc/systemd/system/multi-user.target.wants/clei-frame.service
+    test -L /etc/systemd/system/multi-user.target.wants/clei-frame-ssh-opt-in.service
+    test -x /usr/lib/clei-frame/ssh-opt-in
     test ! -e /etc/systemd/system/multi-user.target.wants/dietpi-firstboot.service
     test ! -d /etc/dropbear
+    grep -q "^DROPBEAR_EXTRA_ARGS=.*-s" /etc/default/dropbear
+    if [ "${CLEI_FRAME_DEV:-0}" = 1 ]; then
+        test -e /boot/firmware/ssh
+        test -s /boot/firmware/authorized_keys
+    else
+        test ! -e /boot/firmware/ssh
+        test ! -e /boot/firmware/authorized_keys
+    fi
     test "$(wc -c < /etc/machine-id)" -eq 0
     test -z "$(ls -A /var/lib/apt/lists)"
     CLEI_FRAME_ASSUME_WITTYPI=1 clei-frame-setup --check
