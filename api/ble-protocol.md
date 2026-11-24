@@ -65,8 +65,19 @@ is why there is one dispatcher rather than two.
 ## Authentication
 
 `POST /v1/pairing` becomes `{"command": "pair", "args": {...}}`, allowed
-without a token while the pairing window is open. Everything else carries a
-token in the envelope.
+without a token while the pairing window is open. The answer carries the
+token, the client id and `key`, the public key that seals Wi-Fi passphrases:
+
+```json
+{"token": "...", "client_id": "...", "key": "<base64 X25519 public key>"}
+```
+
+`key` matters most here: a frame with no network cannot answer an HTTP
+pairing request, so this is the only way the app can seal a passphrase during
+Bluetooth provisioning. The same key is in the information characteristic, so
+an already paired client can seal later without pairing again.
+
+Everything else carries a token in the envelope.
 
 BLE's own pairing ("Just Works" on most phones) is **not** relied on for
 authorisation: it has no man-in-the-middle protection, so the code on the panel

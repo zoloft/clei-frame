@@ -138,6 +138,7 @@ class Frame:
             self.identity,
             name=self.identity.hostname,
             paired=self.tokens.any_paired(),
+            secrets=self.secrets,
         )
         self.mdns = MdnsService(self.settings.api.port)
         self.api = Api(

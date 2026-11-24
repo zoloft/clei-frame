@@ -61,11 +61,22 @@ def controller_usable(root: Path = Path("/")) -> tuple[bool, str]:
 class BleServer:
     """Hosts the service while the frame is awake."""
 
-    def __init__(self, tunnel: BleTunnel, identity: Identity, *, name: str, paired: bool) -> None:
+    def __init__(
+        self,
+        tunnel: BleTunnel,
+        identity: Identity,
+        *,
+        name: str,
+        paired: bool,
+        secrets: object | None = None,
+    ) -> None:
         self._tunnel = tunnel
         self._identity = identity
         self._name = name
         self._paired = paired
+        # The sealing key is public; publishing it here lets a client that is
+        # already paired seal a Wi-Fi passphrase without asking over HTTP.
+        self._secrets = secrets
         self._server = None
         self._queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=64)
         self._task: asyncio.Task | None = None
@@ -159,6 +170,8 @@ class BleServer:
             "api": 1,
             "paired": self._paired,
         }
+        if self._secrets is not None:
+            payload["key"] = self._secrets.public_key_b64()
         return json.dumps(payload, separators=(",", ":")).encode()
 
     def _on_read(self, characteristic_uuid: str) -> bytes:

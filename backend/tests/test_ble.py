@@ -399,6 +399,56 @@ async def pair_over_ble(board: BleTunnel, pairing: PairingWindow) -> str:
 
 
 @pytest.mark.asyncio
+async def test_pairing_returns_the_key_that_seals_a_wifi_password(wifi_tunnel) -> None:
+    """The offline path: no HTTP anywhere, pairing itself must yield the key."""
+    import base64
+
+    from clei_frame.net.secrets import seal
+
+    board, pairing, _secrets, wifi = wifi_tunnel
+    answer = await call(
+        board, {"command": "pair", "args": {"code": pairing.code, "client_name": "phone"}}
+    )
+    assert answer["ok"] is True, answer
+
+    key = base64.b64decode(answer["result"]["key"])
+    joined = await call(
+        board,
+        {
+            "token": answer["result"]["token"],
+            "command": "wifi.join",
+            "args": {"ssid": "home", "password": seal(key, "hunter2"), "country": "DE"},
+        },
+    )
+
+    assert joined["ok"] is True, joined
+    assert wifi.applied == [("home", "hunter2", "DE")]
+
+
+def test_the_info_characteristic_publishes_the_sealing_key() -> None:
+    """An already paired client can seal later without pairing again."""
+    import json
+
+    from clei_frame.ble.server import BleServer
+    from clei_frame.identity import Identity
+    from clei_frame.net.secrets import SecretBox
+
+    secrets = SecretBox()
+    server = BleServer(
+        object(),  # only the information payload is exercised
+        Identity.from_uuid("1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d"),
+        name="eink-1a2b3c4d",
+        paired=True,
+        secrets=secrets,
+    )
+
+    payload = json.loads(server._information())
+
+    assert payload["key"] == secrets.public_key_b64()
+    assert payload["paired"] is True
+
+
+@pytest.mark.asyncio
 async def test_wifi_status_over_bluetooth(wifi_tunnel) -> None:
     board, pairing, _secrets, _wifi = wifi_tunnel
     token = await pair_over_ble(board, pairing)

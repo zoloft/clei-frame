@@ -329,7 +329,13 @@ class FrameService:
         await self.clear_pairing_screen()
         if self.on_paired is not None:
             await self.on_paired()
-        return {"token": token, "client_id": client.id}
+        result: dict[str, Any] = {"token": token, "client_id": client.id}
+        if self.secrets is not None:
+            # Over Bluetooth this is the only way the app can learn the key
+            # that seals the Wi-Fi passphrase: a frame with no network cannot
+            # answer an HTTP pairing request.
+            result["key"] = self.secrets.public_key_b64()
+        return result
 
     # -- Wi-Fi, shared by HTTP and Bluetooth --------------------------------
 

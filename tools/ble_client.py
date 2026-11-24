@@ -4,6 +4,7 @@
     python3 tools/ble_client.py --scan
     python3 tools/ble_client.py --info
     python3 tools/ble_client.py --pair 123456
+    python3 tools/ble_client.py --pair 123456 --wifi "My network" --wifi-country DE
     python3 tools/ble_client.py --command status --token <token>
     python3 tools/ble_client.py --benchmark --token <token>
     python3 tools/ble_client.py --upload photo.jpg --token <token>
@@ -18,8 +19,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import getpass
 import hashlib
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -118,6 +121,41 @@ async def connect(address: str | None, mtu_override: int = 0) -> tuple[Link, Ble
     return link, client
 
 
+async def join_wifi(link: Link, client: BleakClient, args, paired_key: str | None) -> int:
+    """Seal the passphrase to the frame's key and join, with no network yet."""
+    try:
+        from clei_frame.net.secrets import seal
+    except ImportError as error:  # pragma: no cover - host environment
+        print(f"sealing a password needs cryptography: {error}", file=sys.stderr)
+        return 2
+
+    key = paired_key
+    if not key:
+        raw = await client.read_gatt_char(INFO_UUID)
+        key = json.loads(raw).get("key")
+    if not key:
+        print("the frame did not publish a sealing key", file=sys.stderr)
+        return 1
+
+    password = os.environ.get("CLEI_FRAME_WIFI_PASSWORD")
+    if password is None:
+        password = getpass.getpass(f"Wi-Fi password for {args.wifi}: ")
+
+    answer = await link.request(
+        {
+            "token": args.token,
+            "command": "wifi.join",
+            "args": {
+                "ssid": args.wifi,
+                "password": seal(base64.b64decode(key), password),
+                "country": args.wifi_country,
+            },
+        }
+    )
+    print(json.dumps(answer, indent=2))
+    return 0 if answer.get("ok") else 1
+
+
 async def run(args) -> int:
     if args.scan:
         devices = await BleakScanner.discover(timeout=10, service_uuids=[SERVICE_UUID])
@@ -132,14 +170,19 @@ async def run(args) -> int:
             print(json.dumps(json.loads(raw), indent=2))
             return 0
 
+        paired_key = None
         if args.pair:
             answer = await link.request(
                 {"command": "pair", "args": {"code": args.pair, "client_name": "ble-client"}}
             )
             print(json.dumps(answer, indent=2))
-            if answer.get("ok"):
-                print(f"\ntoken: {answer['result']['token']}")
-            return 0 if answer.get("ok") else 1
+            if not answer.get("ok"):
+                return 1
+            args.token = answer["result"]["token"]
+            paired_key = answer["result"].get("key")
+            print(f"\ntoken: {args.token}")
+            if not args.wifi:
+                return 0
 
         if args.probe_writes:
             return await probe_writes(link, client)
@@ -147,6 +190,9 @@ async def run(args) -> int:
         if not args.token:
             print("this command needs --token", file=sys.stderr)
             return 2
+
+        if args.wifi:
+            return await join_wifi(link, client, args, paired_key)
 
         if args.command:
             answer = await link.request(
@@ -288,6 +334,12 @@ def main() -> int:
     parser.add_argument("--info", action="store_true")
     parser.add_argument("--pair", metavar="CODE")
     parser.add_argument("--token")
+    parser.add_argument(
+        "--wifi",
+        metavar="SSID",
+        help="pair (or use --token), seal the passphrase and join this network",
+    )
+    parser.add_argument("--wifi-country", default="", metavar="CC")
     parser.add_argument("--command")
     parser.add_argument("--args", default="{}")
     parser.add_argument("--benchmark", action="store_true")
