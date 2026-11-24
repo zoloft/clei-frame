@@ -75,6 +75,9 @@ class FrameService:
         self.on_network_changed: Any = None
         # The system clock, or its simulator; set by the composition root.
         self.clock: Any = None
+        # Whether a Witty Pi answered at startup. Settings alone would claim
+        # power management on a frame that has no board.
+        self.power_board = False
         self.wifi_result: dict[str, Any] = {}
 
     # -- drawing -----------------------------------------------------------
@@ -140,7 +143,8 @@ class FrameService:
             },
             "power": {
                 "idle_seconds": self.settings.power.idle_seconds,
-                "managed": self.settings.power.manage_power,
+                "managed": self.settings.power.manage_power and self.power_board,
+                "board": self.power_board,
             },
         }
 

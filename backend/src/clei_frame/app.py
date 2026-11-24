@@ -85,6 +85,7 @@ class Frame:
             speed=self.settings.display.speed,
             busy_pin=self.settings.display.busy_pin,
         )
+        self.power_board_present = False
         self._configure_power()
         self.library = Library(
             self.storage,
@@ -124,6 +125,7 @@ class Frame:
             led=self.led,
         )
         self.service.log_buffer = self.log_buffer
+        self.service.power_board = self.power_board_present
         # Pairing lives on the service so HTTP and Bluetooth behave the same.
         self.service.pairing = self.pairing
         self.service.tokens = self.tokens
@@ -167,6 +169,7 @@ class Frame:
             if not board.present():
                 logger.info("no Witty Pi found; power management is unavailable")
                 return
+            self.power_board_present = True
             board.set_cut_delay(25.0)
             low = self.settings.power.low_voltage
             board.set_low_voltage(low if low > 0 else None)

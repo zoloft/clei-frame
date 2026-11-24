@@ -23,6 +23,10 @@ record the answer as a decision in [`decisions.md`](decisions.md).
   free GPIO (about ten minutes with a soldering iron, and the driver takes
   `busy_pin` as a parameter); a series resistor in the SYS_UP path (cheap,
   unproven); or a small board between the two.
+- **Status 2026-11-24:** the Witty Pi is out of the stack until pogo pins
+  arrive. The user plans to connect it through the affected pins only, which
+  may avoid GPIO17 entirely, but that has to be checked before it is powered:
+  a connection that still reaches GPIO17 carries the same risk.
 - **Recommendation:** the reroute. It is the only option that keeps both the
   battery story and the panel, and it is reversible in software.
 - **Status 2026-11-22:** the software half is done — `display.busy_pin`

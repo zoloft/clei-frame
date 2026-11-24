@@ -5,7 +5,7 @@
 | Last updated | 2026-11-24 |
 | Current position | M6: an image flashed from `v0.1.0-rc3` booted on the Zero W, was commissioned over Bluetooth and shows photos (M6-05 done). The fixes found there are deployed to the frame but not yet in a release. |
 | Next task | Cut `v0.1.0-rc4` with those fixes; M6-07 then needs one more flash to prove the released image, and the information-button pairing gesture needs a press (T26) |
-| Blocked on | The Witty Pi does not answer on I2C (question for the user); M6-02 and M6-08 need more hardware; battery operation needs the GPIO17 solder joint (O14) |
+| Blocked on | The Witty Pi is out of the stack until pogo pins arrive (O14); M6-02 and M6-08 need more hardware; the shutdown sequence (M3-04) cannot be exercised without a board |
 
 Keep this table current: it is the first thing read when work resumes.
 

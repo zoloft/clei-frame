@@ -36,6 +36,7 @@ async def test_the_frame_is_wired_together(frame: Frame) -> None:
     assert service.clock is not None
     assert service.pairing is frame.pairing
     assert service.on_network_changed is not None
+    assert service.power_board is False, "there is no Witty Pi on this machine"
 
 
 @pytest.mark.asyncio

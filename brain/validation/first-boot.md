@@ -146,13 +146,15 @@ Two causes, both fixed:
   reinstall on the frame afterwards printed `boot configuration already
   complete` and left the block alone.
 
-### Open: the Witty Pi does not answer
+### The Witty Pi is not in the stack
 
 With `i2c-dev` loaded, a scan of bus 1 finds `0x50` (the panel's EEPROM) and
-nothing at `0x08`. The daemon therefore logs `no Witty Pi found; power
-management is unavailable`, as it also did on the old card on 2026-11-23.
-Whether the board is still in the stack, and how the frame is powered, is a
-question for the user.
+nothing at `0x08`. The user confirmed on 2026-11-24 that the Witty Pi is not
+installed: it waits for pogo pins and will be connected through the affected
+pins only. The daemon's message and `power off never` are therefore correct.
+
+`/v1/status` used to report `"managed": true` from the settings alone. It now
+reports the board's absence (`"board": false`), and a test covers both cases.
 
 ### Not checked on hardware
 

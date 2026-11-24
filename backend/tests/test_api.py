@@ -304,6 +304,28 @@ async def test_wiring_settings_cannot_be_changed_remotely(api) -> None:
 
 
 @pytest.mark.asyncio
+async def test_status_does_not_claim_power_management_without_a_board(api) -> None:
+    """No Witty Pi: the settings say yes, the frame must not."""
+    client, _service, pairing, _tokens, _wifi, _secrets = api
+    auth = await authed(client, pairing)
+
+    body = (await client.get("/v1/status", headers=auth)).json()
+
+    assert body["power"] == {"idle_seconds": 180, "managed": False, "board": False}
+
+
+@pytest.mark.asyncio
+async def test_status_reports_power_management_with_a_board(api) -> None:
+    client, service, pairing, _tokens, _wifi, _secrets = api
+    service.power_board = True
+    auth = await authed(client, pairing)
+
+    body = (await client.get("/v1/status", headers=auth)).json()
+
+    assert body["power"]["managed"] is True
+
+
+@pytest.mark.asyncio
 async def test_power_off_says_no_when_it_cannot_cut_power(api) -> None:
     client, pairing = api[0], api[2]
     auth = await authed(client, pairing)

@@ -538,6 +538,22 @@ config and is already used for scanning:
 | `wifi.scan` | 6 networks in **~13 s** (real scan, not the cache) |
 | Round trip, the BLE part | about 3 s on top of the scan |
 
+## The Witty Pi is out of the stack, 2026-11-24
+
+The user confirmed the Witty Pi 4 Mini is not installed at the moment. It will
+be fitted with pogo pins, connecting only the pins it needs, when they arrive.
+
+Measured on the flashed rc3 card with `i2c-dev` loaded: bus 1 answers at
+`0x50` (the panel EEPROM) and nothing at `0x08`. The daemon logs `no Witty Pi
+found; power management is unavailable`, `clei-framectl status` says
+`power off never`, and `power.off` stays refused. That is correct rather than
+a fault.
+
+Consequence: the shutdown sequence (M3-04) and everything battery-related
+still cannot be exercised. The pogo-pin wiring has to be checked against T20
+before it is powered: if SYS_UP still reaches GPIO17, the panel will wedge as
+described above.
+
 ## Experiment log## Experiment log
 
 Panel and power experiments, newest last. The commands are in
