@@ -63,3 +63,34 @@ is still untested on a real card.
   a lost token needs a card reader or a reflash.
 - `tools/ble_client.py` prints the token once and does not keep it.
 - `dietpi-wifi.txt` pre-seeding does not work on a preinstalled image.
+
+## 2026-11-24, `v0.1.0-rc3`, ARMv6
+
+The user flashed rc3, paired and joined over Bluetooth, then handed over the
+token. Checked from the development machine over the LAN.
+
+| Step | Result |
+| --- | --- |
+| Pair and join over Bluetooth, fresh card | worked: `joined Wi-Fi Lord of the Ping as 192.168.1.71`, 47 s after pairing (includes typing the passphrase) |
+| mDNS after the join | advertised one second later; the service browse finds it with `paired=1`, and a direct query answers the `A` record |
+| `GET /v1/info`, `/v1/wifi`, `/v1/photos` | correct: paired, connected, empty library |
+| Upload, 3418×2574 JPEG, 1.5 MB, over HTTP | `201` in **39.6 s**, stored as 1600×1200, shown automatically |
+| Panel refresh | `panel refreshed in 22.9s`, no display error |
+| SSH | port 22 refused, as a release image should |
+
+Not checked: what the panel looks like (needs eyes), filesystem resize and
+host keys (SSH is off on this card).
+
+### Defects found
+
+1. **`/v1/status` always says Wi-Fi is disconnected.** The `wifi` block in
+   `api.py` is a hard-coded placeholder; `/v1/wifi` is right.
+2. **The clock is wrong and stays wrong.** The frame's log ran about 27 hours
+   behind (it showed 2026-11-23 14:19 at 2026-11-24 17:07 UTC). Nothing sets
+   the time after a join, so `added_at` on photos is wrong too.
+3. **`PUT /v1/time` is in `api/openapi.yaml` and has no route.** It is the
+   endpoint meant for exactly that case.
+4. **`eink-b6b3b87d.local` does not resolve through glibc on the development
+   machine** (`curl`, `getent`), although that machine's Avahi daemon resolves
+   it over D-Bus and the frame answers a direct query. Cause not found; it
+   looks like the resolver setup of that machine rather than the frame.

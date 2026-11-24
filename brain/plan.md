@@ -4,7 +4,7 @@
 | --- | --- |
 | Last updated | 2026-11-24 |
 | Current position | M6: `v0.1.0-rc1` is published with the `.deb` and both images; a version tag now publishes automatically. Hardware validation is still pending. |
-| Next task | M6-05: repeat the first boot with `v0.1.0-rc3` (Wi-Fi join over Bluetooth on a fresh card); then a way to reopen pairing from the frame |
+| Next task | Fix what the rc3 card showed (status Wi-Fi placeholder, clock never set, `PUT /v1/time` missing), then a way to reopen pairing from the frame |
 | Blocked on | M6-05 and M6-07 need the user at the frame with the flashed card; M6-02 and M6-08 need more hardware; battery operation needs the GPIO17 solder joint (O14) |
 
 Keep this table current: it is the first thing read when work resumes.
@@ -563,8 +563,12 @@ provisioned and displays an uploaded photo.
   because DietPi declares `wlan0` in the first-boot service the image
   disables. Fixed in rc3 together with scanning before any supplicant runs,
   the interface restart moving to its own systemd unit, and named join
-  failures; record in `brain/validation/first-boot.md`. Resize, host keys and
-  the LAN are not observed yet. Pre-seeding Wi-Fi through `dietpi-wifi.txt`
+  failures; record in `brain/validation/first-boot.md`. Second attempt (rc3):
+  pairing, the Wi-Fi join over Bluetooth, mDNS and a photo upload over the
+  LAN all worked. Still to observe: filesystem resize and host keys (SSH is
+  off on that card). Three defects found: `/v1/status` reports Wi-Fi as
+  disconnected (placeholder), the clock is never set after a join, and
+  `PUT /v1/time` has no route. Pre-seeding Wi-Fi through `dietpi-wifi.txt`
   does not work on this image.
 - [x] **M6-06** Image security (O5, T24): no password is accepted over the
   network. Dropbear is off in release images, runs with `-s` (passwords
