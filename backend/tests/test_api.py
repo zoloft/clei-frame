@@ -349,6 +349,77 @@ async def test_wifi_status_comes_from_the_backend(api) -> None:
 
 
 @pytest.mark.asyncio
+async def test_status_reports_the_real_wifi_state(api) -> None:
+    """Found on the first flashed card: this block was a placeholder."""
+    client, _service, pairing, _tokens, _wifi, _secrets = api
+    auth = await authed(client, pairing)
+
+    body = (await client.get("/v1/status", headers=auth)).json()
+
+    assert body["wifi"] == {
+        "connected": True,
+        "ssid": "home",
+        "address": "192.168.1.71",
+        "signal": 64,
+    }
+
+
+@pytest.mark.asyncio
+async def test_status_survives_a_wifi_backend_that_fails(api) -> None:
+    client, _service, pairing, _tokens, wifi, _secrets = api
+    auth = await authed(client, pairing)
+
+    def broken():
+        raise OSError("wpa_cli went away")
+
+    wifi.status = broken
+
+    response = await client.get("/v1/status", headers=auth)
+
+    assert response.status_code == 200
+    assert response.json()["wifi"]["connected"] is False
+
+
+@pytest.mark.asyncio
+async def test_the_clock_can_be_set(api) -> None:
+    """The route was in the specification and missing from the server."""
+    from clei_frame.net.clock import SimulatedClock
+
+    client, service, pairing, _tokens, _wifi, _secrets = api
+    service.clock = SimulatedClock()
+    auth = await authed(client, pairing)
+
+    response = await client.put("/v1/time", headers=auth, json={"unix_time": 1_795_540_000})
+
+    assert response.status_code == 204
+    assert service.clock.set_to == 1_795_540_000.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [{"unix_time": 0}, {"unix_time": "soon"}, {}])
+async def test_a_time_that_is_a_mistake_does_not_set_the_clock(api, body: dict) -> None:
+    from clei_frame.net.clock import SimulatedClock
+
+    client, service, pairing, _tokens, _wifi, _secrets = api
+    service.clock = SimulatedClock()
+    auth = await authed(client, pairing)
+
+    response = await client.put("/v1/time", headers=auth, json=body)
+
+    assert response.status_code == 400
+    assert service.clock.set_to is None
+
+
+@pytest.mark.asyncio
+async def test_setting_the_clock_needs_a_token(api) -> None:
+    client, _service, _pairing, _tokens, _wifi, _secrets = api
+
+    response = await client.put("/v1/time", json={"unix_time": 1_795_540_000})
+
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
 async def test_wifi_scan_lists_networks(api) -> None:
     client, _service, pairing, _tokens, _wifi, _secrets = api
     auth = await authed(client, pairing)

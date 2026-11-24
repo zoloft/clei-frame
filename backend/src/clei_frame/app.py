@@ -25,7 +25,7 @@ from clei_frame.ble.server import BleServer
 from clei_frame.ble.tunnel import BleTunnel
 from clei_frame.config import load as load_settings
 from clei_frame.control import FrameService, serve
-from clei_frame.domain.buttons import BUTTON_PINS, ButtonDecoder
+from clei_frame.domain.buttons import BUTTON_PINS, ButtonDecoder, RepeatGesture
 from clei_frame.domain.jobs import Worker
 from clei_frame.domain.library import Library, LibrarySettings
 from clei_frame.http_auth import PairingWindow, TokenStore
@@ -34,6 +34,7 @@ from clei_frame.hw.display import DisplayError, open_display
 from clei_frame.identity import resolve_identity
 from clei_frame.imaging import screens
 from clei_frame.net import hostname as hostname_module
+from clei_frame.net.clock import SimulatedClock, SystemClock
 from clei_frame.net.mdns import MdnsService, advertisement_for
 from clei_frame.net.secrets import SecretBox
 from clei_frame.net.wifi import detect_backend
@@ -105,6 +106,7 @@ class Frame:
                 "d": self.settings.buttons.d,
             }
         )
+        self.pair_gesture = RepeatGesture()
         self.log_buffer = logbuffer.install()
         self.tokens = TokenStore(self.storage)
         # A fixed code is a test affordance for the Bruno collection and only
@@ -131,6 +133,7 @@ class Frame:
         self.service.wifi = self.wifi
         self.service.secrets = self.secrets
         self.service.on_network_changed = self._advertise_again
+        self.service.clock = SimulatedClock() if simulate else SystemClock()
         # The tunnel is created even when disabled, so the tests and the CLI
         # can drive it without a radio.
         self.tunnel = BleTunnel(self.service, self.tokens, staging=self.paths.run / "ble-uploads")
@@ -243,11 +246,19 @@ class Frame:
                 logger.exception("action %s failed", action)
 
     async def _run_action(self, action: str) -> None:
+        if action != "info":
+            self.pair_gesture.reset()
+
         if action == "next":
             await self.service.step(1)
         elif action == "previous":
             await self.service.step(-1)
         elif action == "info":
+            if self.pair_gesture.feed(time.monotonic()):
+                # The way back for a frame whose only paired device is gone:
+                # being able to press its buttons is the authority to pair.
+                await self.service.start_pairing()
+                return
             current = self.library.current()
             await self.service.screen(
                 "info",
@@ -257,6 +268,7 @@ class Frame:
                     f"{len(self.library.photos())} photos",
                     f"showing: {current.title if current else 'nothing'}",
                     f"version {__version__}",
+                    "press again to pair a device",
                 ],
             )
         elif action == "power_off":

@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from clei_frame.domain.buttons import BUTTON_PINS, ButtonDecoder
+from clei_frame.domain.buttons import (
+    BUTTON_PINS,
+    PAIR_AGAIN_SECONDS,
+    ButtonDecoder,
+    RepeatGesture,
+)
 
 
 def test_buttons_map_to_the_documented_pins() -> None:
@@ -50,3 +55,29 @@ def test_mapping_can_be_reconfigured() -> None:
 def test_every_action_survives_the_decoder(action: str) -> None:
     decoder = ButtonDecoder(mapping={"a": action, "b": "none", "c": "none", "d": "none"})
     assert decoder.feed("a", now=1.0) == action
+
+
+def test_asking_for_information_twice_opens_pairing() -> None:
+    """The gesture that brings the code back on a frame nobody can reach."""
+    gesture = RepeatGesture()
+
+    assert gesture.feed(100.0) is False, "the first press shows the information screen"
+    assert gesture.feed(130.0) is True, "the second, half a minute later, opens pairing"
+    assert gesture.feed(131.0) is False, "and the gesture starts over"
+
+
+def test_a_second_press_much_later_is_just_information_again() -> None:
+    gesture = RepeatGesture()
+
+    gesture.feed(100.0)
+
+    assert gesture.feed(100.0 + PAIR_AGAIN_SECONDS + 1) is False
+
+
+def test_another_button_in_between_cancels_the_gesture() -> None:
+    gesture = RepeatGesture()
+
+    gesture.feed(100.0)
+    gesture.reset()
+
+    assert gesture.feed(110.0) is False

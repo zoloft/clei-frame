@@ -170,7 +170,8 @@ class Api:
         self.require(request)
         status = self.service.status()
         status["state"] = "awake"
-        status["wifi"] = {"connected": False, "ssid": "", "address": "", "signal": 0}
+        # In a thread: the backend asks the supplicant, which takes a moment.
+        status["wifi"] = await asyncio.to_thread(self.service.wifi_summary)
         return json_result(status)
 
     async def photos(self, request: Request) -> Response:
@@ -353,6 +354,19 @@ class Api:
             limit = 100
         return json_result({"lines": self.service.log_lines(max(1, min(limit, 500)))})
 
+    async def set_time(self, request: Request) -> Response:
+        self.require(request)
+        try:
+            body = await request.json()
+            unix_time = body["unix_time"]
+        except (ValueError, KeyError, TypeError):
+            return problem(400, "Malformed request")
+        try:
+            await self.service.set_time(unix_time)
+        except CommandError as error:
+            return problem(400, "Clock not set", str(error))
+        return Response(status_code=204)
+
     async def wifi(self, request: Request) -> Response:
         self.require(request)
 
@@ -423,6 +437,7 @@ class Api:
             Route("/v1/wifi", self.wifi, methods=["GET", "PUT"]),
             Route("/v1/wifi/networks", self.wifi_networks, methods=["GET"]),
             Route("/v1/logs", self.logs, methods=["GET"]),
+            Route("/v1/time", self.set_time, methods=["PUT"]),
         ]
         app = Starlette(routes=routes)
         app.add_exception_handler(Unauthorized, _unauthorized_handler)

@@ -21,6 +21,9 @@ DEBOUNCE_SECONDS = 0.3
 
 ACTIONS = ("next", "previous", "info", "power_off", "none")
 
+# Asking for the information screen twice inside this window opens pairing.
+PAIR_AGAIN_SECONDS = 60.0
+
 
 @dataclass
 class ButtonDecoder:
@@ -54,3 +57,30 @@ class ButtonDecoder:
         self._last_seen[button] = now
         action = self.mapping.get(button, "none")
         return None if action == "none" else action
+
+
+@dataclass
+class RepeatGesture:
+    """Tells a second request soon after the first from a first request.
+
+    The panel buttons report presses only, not how long they are held, so a
+    long press is not available without changing the edge handling that was
+    measured on the board. Asking twice is the gesture instead: the first
+    press of the information button shows the information screen, which says
+    that pressing again opens pairing.
+    """
+
+    window: float = PAIR_AGAIN_SECONDS
+    _armed_at: float | None = field(default=None, repr=False)
+
+    def feed(self, now: float) -> bool:
+        """Record a request; True when it is the second one inside the window."""
+        if self._armed_at is not None and now - self._armed_at <= self.window:
+            self._armed_at = None
+            return True
+        self._armed_at = now
+        return False
+
+    def reset(self) -> None:
+        """Forget the first request, because something else happened since."""
+        self._armed_at = None

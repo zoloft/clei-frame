@@ -73,6 +73,8 @@ class FrameService:
         self.wifi: Any = None
         self.secrets: Any = None
         self.on_network_changed: Any = None
+        # The system clock, or its simulator; set by the composition root.
+        self.clock: Any = None
         self.wifi_result: dict[str, Any] = {}
 
     # -- drawing -----------------------------------------------------------
@@ -349,7 +351,37 @@ class FrameService:
             result["key"] = self.secrets.public_key_b64()
         return result
 
+    # -- the clock ---------------------------------------------------------
+
+    async def set_time(self, unix_time: Any) -> dict[str, Any]:
+        """Set the clock from a client, for a frame that has no network."""
+        if self.clock is None:
+            raise CommandError("this frame cannot set its clock")
+        try:
+            moment = await asyncio.to_thread(self.clock.set, unix_time)
+        except ValueError as error:  # ClockError, without importing it here
+            raise CommandError(str(error)) from error
+        logger.info("clock set by a client to %d", int(moment))
+        return {"unix_time": int(moment)}
+
     # -- Wi-Fi, shared by HTTP and Bluetooth --------------------------------
+
+    def wifi_summary(self) -> dict[str, Any]:
+        """The Wi-Fi part of the status, which must never fail the status."""
+        summary = {"connected": False, "ssid": "", "address": "", "signal": 0}
+        if self.wifi is None:
+            return summary
+        try:
+            status = self.wifi.status()
+        except Exception:
+            logger.exception("could not read the Wi-Fi state")
+            return summary
+        return {
+            "connected": status.connected,
+            "ssid": status.ssid,
+            "address": status.address,
+            "signal": status.signal,
+        }
 
     def wifi_status(self) -> dict[str, Any]:
         if self.wifi is None:
@@ -414,6 +446,12 @@ class FrameService:
                 await self.on_network_changed()
             except Exception:
                 logger.exception("could not advertise on the new network")
+        if self.clock is not None:
+            # The time is only synced at boot, and this frame booted offline.
+            try:
+                await asyncio.to_thread(self.clock.sync)
+            except Exception:
+                logger.exception("could not ask for a time sync")
         return {"ssid": ssid, "joined": True, "address": status.address}
 
     async def start_pairing(self) -> dict[str, Any]:
@@ -472,6 +510,8 @@ class FrameService:
                     return await self.start_pairing()
                 case "logs":
                     return self.log_tail(int(args.get("limit", 30)))
+                case "time.set":
+                    return await self.set_time(args.get("unix_time"))
                 case "wifi.status":
                     return self.wifi_status()
                 case "wifi.scan":

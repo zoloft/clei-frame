@@ -128,6 +128,12 @@ An empty password joins an open network.
 lines that fit one message. On a frame with no network it is the only way to
 learn more than the error string.
 
+`time.set` (`{"unix_time": n}` → `{"unix_time": n}`) sets the frame's clock,
+the Bluetooth form of `PUT /v1/time`. A frame has no clock of its own that
+survives being off, so the app should send the time whenever it connects to a
+frame that has no network. After a successful `wifi.join` the frame asks NTP
+by itself. Values outside the years 2024 to 2100 are refused.
+
 ## Large payloads: explicit chunks, not a byte stream
 
 A photo is hundreds of kilobytes and BLE gives a few kilobytes per second on a

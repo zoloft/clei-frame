@@ -520,6 +520,47 @@ async def test_a_join_makes_the_frame_advertise_on_the_new_network(wifi_tunnel) 
 
 
 @pytest.mark.asyncio
+async def test_a_join_asks_for_the_time(wifi_tunnel) -> None:
+    """A frame that booted offline still has the image's build time."""
+    from clei_frame.net.clock import SimulatedClock
+    from clei_frame.net.secrets import seal
+
+    board, pairing, secrets, _wifi = wifi_tunnel
+    board._service.clock = SimulatedClock()
+    token = await pair_over_ble(board, pairing)
+
+    await call(
+        board,
+        {
+            "token": token,
+            "command": "wifi.join",
+            "args": {"ssid": "home", "password": seal(secrets.public_key_bytes(), "hunter2")},
+        },
+    )
+
+    assert board._service.clock.syncs == 1
+
+
+@pytest.mark.asyncio
+async def test_the_clock_can_be_set_over_bluetooth(wifi_tunnel) -> None:
+    """With no network at all, the app's clock is the only one there is."""
+    from clei_frame.net.clock import SimulatedClock
+
+    board, pairing, _secrets, _wifi = wifi_tunnel
+    board._service.clock = SimulatedClock()
+    token = await pair_over_ble(board, pairing)
+
+    good = await call(
+        board, {"token": token, "command": "time.set", "args": {"unix_time": 1_795_540_000}}
+    )
+    bad = await call(board, {"token": token, "command": "time.set", "args": {"unix_time": 12}})
+
+    assert good == {"ok": True, "result": {"unix_time": 1_795_540_000}}
+    assert bad["ok"] is False
+    assert board._service.clock.set_to == 1_795_540_000.0
+
+
+@pytest.mark.asyncio
 async def test_a_plaintext_password_is_refused_over_bluetooth(wifi_tunnel) -> None:
     board, pairing, _secrets, wifi = wifi_tunnel
     token = await pair_over_ble(board, pairing)
