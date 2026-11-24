@@ -24,7 +24,7 @@ RuntimeDirectory=clei-frame
 # Sandbox (T10): the daemon runs as root because it changes the hostname,
 # writes Wi-Fi configuration and powers the board off. It needs no home
 # directory, no kernel tuning and no privilege escalation, so those are taken
-# away. /etc is read-only except the four places it really writes.
+# away. /etc is read-only except the places it really writes.
 NoNewPrivileges=yes
 # No PrivateTmp: wpa_cli's control socket times out when /tmp is private
 # (measured on the frame, 2026-11-23), and Wi-Fi status and scanning depend on
@@ -38,7 +38,9 @@ LockPersonality=yes
 RestrictSUIDSGID=yes
 RestrictNamespaces=yes
 RemoveIPC=yes
-ReadWritePaths=/etc/hostname /etc/hosts /etc/resolv.conf /etc/wpa_supplicant
+# The two Wi-Fi paths are optional ("-"): a system that uses NetworkManager
+# has neither, and a missing path would otherwise stop the unit from starting.
+ReadWritePaths=/etc/hostname /etc/hosts /etc/resolv.conf -/etc/wpa_supplicant -/etc/network
 # AF_PACKET is for the DHCP client ifup starts; AF_BLUETOOTH for BlueZ.
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET AF_BLUETOOTH
 

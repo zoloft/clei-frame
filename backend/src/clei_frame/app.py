@@ -130,6 +130,7 @@ class Frame:
         self.secrets = SecretBox()
         self.service.wifi = self.wifi
         self.service.secrets = self.secrets
+        self.service.on_network_changed = self._advertise_again
         # The tunnel is created even when disabled, so the tests and the CLI
         # can drive it without a radio.
         self.tunnel = BleTunnel(self.service, self.tokens, staging=self.paths.run / "ble-uploads")
@@ -298,6 +299,10 @@ class Frame:
 
     async def _advertise(self) -> None:
         await self.mdns.start(await self._advertisement())
+
+    async def _advertise_again(self) -> None:
+        """Publish on a network that was not there when the daemon started."""
+        await self.mdns.update(await self._advertisement())
 
     async def _refresh_advertisement(self) -> None:
         """Re-publish after pairing, so the TXT record stops saying "not paired"."""

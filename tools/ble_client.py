@@ -71,17 +71,12 @@ class Link:
             answer = await asyncio.wait_for(self._pending.get(), timeout=60.0)
         return answer
 
-    async def request(self, message: dict) -> dict:
-        """Send one message and wait for its answer.
-
-        The timeout is inside ``asyncio.wait_for`` rather than a keyword
-        argument, because ruff flags a bare ``timeout`` parameter on an async
-        function and the rule is right: the deadline belongs to the wait.
-        """
+    async def request(self, message: dict, patience: float = 30.0) -> dict:
+        """Send one message and wait ``patience`` seconds for its answer."""
         frame = framing.encode(message)
         for piece in framing.split(frame, self._mtu):
             await self._client.write_gatt_char(REQUEST_UUID, piece, response=True)
-        return await asyncio.wait_for(self._pending.get(), timeout=30.0)
+        return await asyncio.wait_for(self._pending.get(), timeout=patience)
 
 
 async def find(address: str | None) -> str:
@@ -140,6 +135,7 @@ async def join_wifi(link: Link, client: BleakClient, args, paired_key: str | Non
     password = os.environ.get("CLEI_FRAME_WIFI_PASSWORD")
     if password is None:
         password = getpass.getpass(f"Wi-Fi password for {args.wifi}: ")
+    print("joining; the frame answers once it has an address, or after 45 s", flush=True)
 
     answer = await link.request(
         {
@@ -150,9 +146,13 @@ async def join_wifi(link: Link, client: BleakClient, args, paired_key: str | Non
                 "password": seal(base64.b64decode(key), password),
                 "country": args.wifi_country,
             },
-        }
+        },
+        # The frame waits up to 45 s for the network before it answers.
+        patience=90.0,
     )
     print(json.dumps(answer, indent=2))
+    if not answer.get("ok"):
+        print("\nwhy: tools/ble_client.py --token <token> --command logs", file=sys.stderr)
     return 0 if answer.get("ok") else 1
 
 

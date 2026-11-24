@@ -2,10 +2,10 @@
 
 | | |
 | --- | --- |
-| Last updated | 2026-11-23 |
+| Last updated | 2026-11-24 |
 | Current position | M6: `v0.1.0-rc1` is published with the `.deb` and both images; a version tag now publishes automatically. Hardware validation is still pending. |
-| Next task | M6-10 (user documentation) while M6-05's first boot waits for a spare card |
-| Blocked on | M6-02, M6-05, M6-07 and M6-08 need a spare card and the user at the board; battery operation needs the GPIO17 solder joint (O14) |
+| Next task | M6-05: repeat the first boot with `v0.1.0-rc3` (Wi-Fi join over Bluetooth on a fresh card); then a way to reopen pairing from the frame |
+| Blocked on | M6-05 and M6-07 need the user at the frame with the flashed card; M6-02 and M6-08 need more hardware; battery operation needs the GPIO17 solder joint (O14) |
 
 Keep this table current: it is the first thing read when work resumes.
 
@@ -556,9 +556,16 @@ provisioned and displays an uploaded photo.
   compresses with `xz` and writes a checksum; it also boots the daemon inside
   the image and requires `/v1/info` to answer. Output: 255 MiB compressed,
   1.47 GiB unpacked, about ten minutes per build.
-- [ ] **M6-05** First boot of a flashed card: unique ID and hostname,
-  filesystem resize, new host keys, setup screen appears. Pre-seeding Wi-Fi
-  through `dietpi-wifi.txt` still works.
+- [~] **M6-05** First boot of a flashed card: unique ID and hostname,
+  filesystem resize, new host keys, setup screen appears. First attempt
+  (rc2, 2026-11-24): the card booted, showed the pairing code and paired over
+  Bluetooth, then `wifi.join` failed with `ifup: unknown interface wlan0`,
+  because DietPi declares `wlan0` in the first-boot service the image
+  disables. Fixed in rc3 together with scanning before any supplicant runs,
+  the interface restart moving to its own systemd unit, and named join
+  failures; record in `brain/validation/first-boot.md`. Resize, host keys and
+  the LAN are not observed yet. Pre-seeding Wi-Fi through `dietpi-wifi.txt`
+  does not work on this image.
 - [x] **M6-06** Image security (O5, T24): no password is accepted over the
   network. Dropbear is off in release images, runs with `-s` (passwords
   refused), and is enabled only by an `ssh` file on the boot partition, with

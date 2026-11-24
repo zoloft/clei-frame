@@ -19,6 +19,7 @@ without touching a real network.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import subprocess
 import time
@@ -28,8 +29,25 @@ from pathlib import Path
 
 Runner = Callable[[list[str]], tuple[int, str, str]]
 
+INTERFACE = "wlan0"
+
 # A Pi Zero W's radio takes more than ten seconds; the timeout only bounds the wait.
 SCAN_TIMEOUT_SECONDS = 20.0
+
+# Association plus DHCP on a Zero W; a wrong passphrase uses all of it.
+JOIN_TIMEOUT_SECONDS = 45.0
+
+# What DietPi's own dietpi-network writes for a DHCP Wi-Fi interface. A
+# preinstalled image never runs the first-boot service that would create it.
+STANZA = f"""\
+# Location: /etc/network/interfaces.d/{INTERFACE}.conf
+# Written by clei-frame, in the form dietpi-network uses
+allow-hotplug {INTERFACE}
+iface {INTERFACE} inet dhcp
+pre-up iw dev {INTERFACE} set power_save off || true
+post-down iw dev {INTERFACE} set power_save on || true
+wpa-conf /etc/wpa_supplicant/wpa_supplicant.conf
+"""
 
 
 @dataclass(frozen=True)
@@ -92,22 +110,53 @@ def parse_wpa_supplicant(text: str) -> list[Network]:
     return networks
 
 
+def parse_country(text: str) -> str:
+    """The ``country=`` line of a wpa_supplicant.conf, or ""."""
+    found = re.search(r"^[ \t]*country=([A-Za-z]{2})[ \t]*$", text, re.MULTILINE)
+    return found.group(1).upper() if found else ""
+
+
 def render_wpa_supplicant(networks: list[Network], country: str = "") -> str:
     """Produce a config file: our networks first, in order."""
-    lines = ["ctrl_interface=DIR=/var/run/wpa_supplicant GROUP=netdev", "update_config=1"]
+    lines = ["ctrl_interface=DIR=/run/wpa_supplicant GROUP=netdev", "update_config=1"]
     if country:
         lines.insert(0, f"country={country}")
     for network in networks:
-        lines += [
-            "",
-            "network={",
-            f'\tssid="{network.ssid}"',
-            f'\tpsk="{network.psk}"',
-            f"\tkey_mgmt={network.key_mgmt}",
-            "\tpriority=1",
-            "}",
-        ]
+        lines += ["", "network={", f'\tssid="{network.ssid}"']
+        if network.key_mgmt != "NONE":
+            # A derived key is 64 hex digits and must not be quoted.
+            derived = re.fullmatch(r"[0-9a-fA-F]{64}", network.psk)
+            lines.append(f"\tpsk={network.psk}" if derived else f'\tpsk="{network.psk}"')
+        lines += [f"\tkey_mgmt={network.key_mgmt}", "\tpriority=1", "}"]
     return "\n".join(lines) + "\n"
+
+
+def derive_psk(ssid: str, passphrase: str) -> str:
+    """The 256-bit key WPA derives from a passphrase, as ``wpa_passphrase`` does.
+
+    Storing the key instead of the passphrase keeps the plain text off the
+    card and removes every quoting question from the config file.
+    """
+    return hashlib.pbkdf2_hmac("sha1", passphrase.encode(), ssid.encode(), 4096, 32).hex()
+
+
+def make_network(ssid: str, password: str) -> Network:
+    """Validate what a client sent and turn it into a config entry.
+
+    A bad entry does not merely fail to join: wpa_supplicant refuses the whole
+    file, which would take every other saved network down with it.
+    """
+    if not ssid or len(ssid.encode()) > 32:
+        raise WifiError("the network name must be 1 to 32 bytes long")
+    if '"' in ssid or any(ord(character) < 32 for character in ssid):
+        raise WifiError("the network name contains a character that cannot be stored")
+    if password == "":
+        return Network(ssid=ssid, psk="", key_mgmt="NONE")
+    if re.fullmatch(r"[0-9a-fA-F]{64}", password):
+        return Network(ssid=ssid, psk=password.lower())
+    if not 8 <= len(password) <= 63 or any(ord(character) < 32 for character in password):
+        raise WifiError("a WPA passphrase is 8 to 63 printable characters")
+    return Network(ssid=ssid, psk=derive_psk(ssid, password))
 
 
 def with_network(networks: list[Network], new: Network) -> list[Network]:
@@ -129,15 +178,63 @@ def parse_iwgetid(output: str) -> str:
     return ""
 
 
-def parse_wpa_cli_status(output: str) -> str:
-    """``wpa_cli status`` -> the SSID, or "" unless the link is up."""
+def parse_wpa_cli_fields(output: str) -> dict[str, str]:
+    """``wpa_cli status`` as a dictionary."""
     fields: dict[str, str] = {}
     for line in output.splitlines():
         key, _, value = line.partition("=")
         fields[key.strip()] = value.strip()
+    return fields
+
+
+def parse_wpa_cli_status(output: str) -> str:
+    """``wpa_cli status`` -> the SSID, or "" unless the link is up."""
+    fields = parse_wpa_cli_fields(output)
     if fields.get("wpa_state") != "COMPLETED":
         return ""
     return fields.get("ssid", "")
+
+
+def parse_ip_address(output: str) -> str:
+    """``ip -4 -o addr show dev wlan0`` -> the first IPv4 address, or ""."""
+    found = re.search(r"\binet (\d+\.\d+\.\d+\.\d+)", output)
+    return found.group(1) if found else ""
+
+
+def strongest(networks: list[WifiNetwork]) -> list[WifiNetwork]:
+    """One entry per name, the strongest access point, best signal first."""
+    best: dict[str, WifiNetwork] = {}
+    for network in networks:
+        known = best.get(network.ssid)
+        if known is None or network.signal > known.signal:
+            best[network.ssid] = network
+    return sorted(best.values(), key=lambda network: network.signal, reverse=True)
+
+
+def parse_iw_scan(output: str) -> list[WifiNetwork]:
+    """Parse ``iw dev wlan0 scan``, used when no wpa_supplicant is running.
+
+    Each access point is a block that starts with ``BSS <address>``; the
+    fields of interest are indented below it.
+    """
+    networks: list[WifiNetwork] = []
+    for block in re.split(r"^BSS ", output, flags=re.MULTILINE)[1:]:
+        name = re.search(r"^\s+SSID: (.*)$", block, re.MULTILINE)
+        ssid = name.group(1).strip() if name else ""
+        if not ssid or ssid.startswith("\\x00"):
+            continue
+        level = re.search(r"^\s+signal: (-?\d+(?:\.\d+)?) dBm", block, re.MULTILINE)
+        capability = re.search(r"^\s+capability: (.*)$", block, re.MULTILINE)
+        secured = bool(
+            (capability and "Privacy" in capability.group(1))
+            or re.search(r"^\s+(RSN|WPA):", block, re.MULTILINE)
+        )
+        networks.append(
+            WifiNetwork(
+                ssid=ssid, signal=round(float(level.group(1))) if level else 0, secured=secured
+            )
+        )
+    return strongest(networks)
 
 
 def parse_scan_results(output: str) -> list[WifiNetwork]:
@@ -158,7 +255,7 @@ def parse_scan_results(output: str) -> list[WifiNetwork]:
         networks.append(
             WifiNetwork(ssid=ssid, signal=signal, secured="WPA" in flags or "WEP" in flags)
         )
-    return sorted(networks, key=lambda network: network.signal, reverse=True)
+    return strongest(networks)
 
 
 def parse_nmcli_scan(output: str) -> list[WifiNetwork]:
@@ -197,20 +294,51 @@ def parse_nmcli_status(output: str) -> WifiStatus:
 
 
 class IfupdownBackend:
-    """DietPi: wpa_supplicant plus an ifupdown stanza."""
+    """DietPi: wpa_supplicant plus an ifupdown stanza.
+
+    Three things here were learned on a freshly flashed card (2026-11-24),
+    where nothing had configured Wi-Fi before:
+
+    * the ``wlan0`` stanza does not exist until someone writes it, because
+      DietPi does that in the first-boot service a preinstalled image skips;
+    * no wpa_supplicant is running before the first join, so scanning has to
+      work without one;
+    * the interface is brought up through its systemd unit, never by running
+      ``ifup`` from here: the supplicant and the DHCP client would otherwise
+      live in the daemon's control group and die with it on every restart.
+    """
 
     name = "ifupdown"
 
-    def __init__(self, root: Path = Path("/"), run: Runner = run_command) -> None:
+    def __init__(
+        self,
+        root: Path = Path("/"),
+        run: Runner = run_command,
+        *,
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._root = root
         self._run = run
+        self._sleep = sleep
+        self._clock = clock
 
     @property
     def config_path(self) -> Path:
         return self._root / "etc" / "wpa_supplicant" / "wpa_supplicant.conf"
 
+    @property
+    def interfaces_path(self) -> Path:
+        return self._root / "etc" / "network" / "interfaces"
+
+    @property
+    def stanza_path(self) -> Path:
+        return self._root / "etc" / "network" / "interfaces.d" / f"{INTERFACE}.conf"
+
     def available(self) -> bool:
-        return self.config_path.exists() or (self._root / "etc" / "network" / "interfaces").exists()
+        return self.config_path.exists() or self.interfaces_path.exists()
+
+    # -- reading ---------------------------------------------------------------
 
     def status(self) -> WifiStatus:
         ssid = self._connected_ssid()
@@ -228,7 +356,7 @@ class IfupdownBackend:
         is part of the package that owns the config, and this backend already
         uses it to scan.
         """
-        code, out, _ = self._run(["wpa_cli", "-i", "wlan0", "status"])
+        code, out, _ = self._run(["wpa_cli", "-i", INTERFACE, "status"])
         if code == 0:
             ssid = parse_wpa_cli_status(out)
             if ssid:
@@ -240,49 +368,157 @@ class IfupdownBackend:
         # Trigger a scan instead of reading the cache: a frame that has never
         # joined a network has no cached results, which is exactly the frame
         # this code exists to provision.
-        self._run(["wpa_cli", "-i", "wlan0", "scan"])
-        started = time.monotonic()
+        code, _out, _ = self._run(["wpa_cli", "-i", INTERFACE, "scan"])
+        if code != 0:
+            return self._scan_without_supplicant()
+
+        started = self._clock()
         seen_scanning = False
-        while time.monotonic() - started < SCAN_TIMEOUT_SECONDS:
-            code, out, _ = self._run(["wpa_cli", "-i", "wlan0", "status"])
+        while self._clock() - started < SCAN_TIMEOUT_SECONDS:
+            code, out, _ = self._run(["wpa_cli", "-i", INTERFACE, "status"])
             if code != 0:
                 break
             if "wpa_state=SCANNING" in out:
                 seen_scanning = True
-            elif seen_scanning or time.monotonic() - started >= 2.0:
+            elif seen_scanning or self._clock() - started >= 2.0:
                 # Either the scan finished, or the first poll landed before
                 # the radio started and there is nothing left to wait for.
                 break
-            time.sleep(0.5)
-        code, out, _ = self._run(["wpa_cli", "-i", "wlan0", "scan_results"])
+            self._sleep(0.5)
+        code, out, _ = self._run(["wpa_cli", "-i", INTERFACE, "scan_results"])
         return parse_scan_results(out) if code == 0 else []
 
+    def _scan_without_supplicant(self) -> list[WifiNetwork]:
+        """Scan with ``iw``: before the first join there is no supplicant."""
+        self._run(["ip", "link", "set", INTERFACE, "up"])
+        for _ in range(3):
+            code, out, _ = self._run(["iw", "dev", INTERFACE, "scan"])
+            if code == 0:
+                return parse_iw_scan(out)
+            # "Device or resource busy" while the driver finishes a scan.
+            self._sleep(2.0)
+        return []
+
+    # -- the interface definition ----------------------------------------------
+
+    def _declaration(self) -> str:
+        """The file that declares the interface, as text, or ""."""
+        for path in (self.stanza_path, self.interfaces_path):
+            if not path.exists():
+                continue
+            text = path.read_text()
+            if re.search(rf"^[ \t]*iface[ \t]+{INTERFACE}[ \t]", text, re.MULTILINE):
+                return text
+        return ""
+
+    def ensure_interface(self) -> bool:
+        """Declare the interface if nothing has. Returns whether it was written."""
+        if self._declaration():
+            return False
+        self.stanza_path.parent.mkdir(parents=True, exist_ok=True)
+        self.stanza_path.write_text(STANZA)
+        main = self.interfaces_path.read_text() if self.interfaces_path.exists() else ""
+        if not re.search(r"^[ \t]*source(-directory)?[ \t]+\S*interfaces\.d", main, re.MULTILINE):
+            self.interfaces_path.parent.mkdir(parents=True, exist_ok=True)
+            self.interfaces_path.write_text(main.rstrip("\n") + "\nsource interfaces.d/*\n")
+        return True
+
+    def _hotplug(self) -> bool:
+        return bool(
+            re.search(
+                rf"^[ \t]*allow-hotplug[ \t]+{INTERFACE}\b", self._declaration(), re.MULTILINE
+            )
+        )
+
+    def _stop(self) -> None:
+        """Take the interface down, including a join that is still trying."""
+        if self._hotplug():
+            # Stopping the unit also ends an ifup that is still waiting for
+            # DHCP, together with its supplicant.
+            self._run(["systemctl", "stop", f"ifup@{INTERFACE}.service"])
+        self._run(["ifdown", "--force", INTERFACE])
+
+    def _restart(self) -> None:
+        """Bring the interface up again through systemd, without waiting.
+
+        The outcome is read from the supplicant afterwards; this only queues
+        the work, in the unit that owns the interface.
+        """
+        self._stop()
+        unit = f"ifup@{INTERFACE}.service" if self._hotplug() else "networking.service"
+        self._run(["systemctl", "--no-block", "restart", unit])
+
+    # -- joining ---------------------------------------------------------------
+
     def apply(self, ssid: str, password: str, country: str = "") -> None:
+        network = make_network(ssid, password)
+        if not (self._root / "sys" / "class" / "net" / INTERFACE).exists():
+            raise WifiError(f"there is no {INTERFACE} interface; is the radio disabled?")
+
         path = self.config_path
         previous = path.read_text() if path.exists() else None
         existing = parse_wpa_supplicant(previous) if previous else []
 
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
-            render_wpa_supplicant(with_network(existing, Network(ssid=ssid, psk=password)), country)
+            render_wpa_supplicant(
+                with_network(existing, network),
+                country.upper() or (parse_country(previous) if previous else ""),
+            )
         )
         path.chmod(0o600)
+        created = self.ensure_interface()
 
-        self._run(["ifdown", "wlan0"])
-        code, _out, err = self._run(["ifup", "wlan0"])
-        if code != 0:
-            self.rollback(previous)
-            raise WifiError(f"ifup failed: {err.strip() or 'no output'}")
+        self._restart()
+        joined, reason = self._wait_for_link(ssid)
+        if not joined:
+            self.rollback(previous, remove_interface=created)
+            raise WifiError(reason)
 
-    def rollback(self, previous: str | None) -> None:
+    def _wait_for_link(self, ssid: str) -> tuple[bool, str]:
+        """Wait until the supplicant is on ``ssid`` and the interface has an address."""
+        deadline = self._clock() + JOIN_TIMEOUT_SECONDS
+        states: list[str] = []
+        while self._clock() < deadline:
+            code, out, _ = self._run(["wpa_cli", "-i", INTERFACE, "status"])
+            if code == 0:
+                fields = parse_wpa_cli_fields(out)
+                state = fields.get("wpa_state", "")
+                if state and (not states or states[-1] != state):
+                    states.append(state)
+                if state == "COMPLETED" and fields.get("ssid") == ssid:
+                    _code, addresses, _ = self._run(
+                        ["ip", "-4", "-o", "addr", "show", "dev", INTERFACE]
+                    )
+                    if parse_ip_address(addresses):
+                        return True, ""
+            self._sleep(1.0)
+
+        if "COMPLETED" in states:
+            return False, "joined the network but got no address from it (DHCP)"
+        if "4WAY_HANDSHAKE" in states:
+            return False, "the access point refused the passphrase"
+        if not states:
+            return False, "wpa_supplicant did not start"
+        return False, f"the network was not found or is out of range (last state {states[-1]})"
+
+    def rollback(self, previous: str | None, *, remove_interface: bool = False) -> None:
+        # Down first, while the stanza still exists for ifdown to read.
+        self._stop()
+
         path = self.config_path
         if previous is None:
             path.unlink(missing_ok=True)
         else:
             path.write_text(previous)
             path.chmod(0o600)
-        self._run(["ifdown", "wlan0"])
-        self._run(["ifup", "wlan0"])
+
+        if remove_interface:
+            # Without a network to join, the stanza would only make every boot
+            # wait for a DHCP answer that cannot come.
+            self.stanza_path.unlink(missing_ok=True)
+        elif previous and parse_wpa_supplicant(previous):
+            self._restart()
 
 
 class NetworkManagerBackend:

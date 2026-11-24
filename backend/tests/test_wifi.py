@@ -12,7 +12,9 @@ from clei_frame.net.wifi import (
     NetworkManagerBackend,
     NullBackend,
     WifiError,
+    derive_psk,
     detect_backend,
+    parse_iw_scan,
     parse_iwgetid,
     parse_nmcli_scan,
     parse_nmcli_status,
@@ -187,44 +189,292 @@ def test_networkmanager_when_nmcli_answers(tmp_path: Path) -> None:
     assert isinstance(detect_backend(tmp_path, runner), NetworkManagerBackend)
 
 
-def test_apply_writes_the_new_network_first(tmp_path: Path) -> None:
-    path = write_config(tmp_path, CONFIG)
-    runner = RecordingRunner()
-    backend = IfupdownBackend(tmp_path, runner)
+# -- joining, on a card nothing has configured -------------------------------
 
-    backend.apply("home", "newpass", country="DE")
+FRESH_INTERFACES = """\
+# Location: /etc/network/interfaces
+# Network settings can be changed via dietpi-network.
+
+# Drop-in configs
+source interfaces.d/*
+"""
+
+FRESH_SUPPLICANT = """\
+# WiFi country code, set here in case the access point does send one
+country=GB
+ctrl_interface=DIR=/run/wpa_supplicant GROUP=netdev
+update_config=1
+"""
+
+
+class Clock:
+    """Time that only passes when something sleeps."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class FakeRadio(RecordingRunner):
+    """A system whose supplicant goes through ``states`` and then stays put."""
+
+    def __init__(
+        self, states: list[str], ssid: str = "home", address: str = "192.168.1.50"
+    ) -> None:
+        super().__init__()
+        self.states = states
+        self.ssid = ssid
+        self.address = address
+        self.polls = 0
+
+    def __call__(self, command: list[str]) -> tuple[int, str, str]:
+        self.calls.append(command)
+        if command[:4] == ["wpa_cli", "-i", "wlan0", "status"]:
+            if not self.states:
+                return 1, "", "Failed to connect to non-global ctrl_ifname"
+            state = self.states[min(self.polls, len(self.states) - 1)]
+            self.polls += 1
+            return 0, f"wpa_state={state}\nssid={self.ssid}\n", ""
+        if command[0] == "ip" and "addr" in command:
+            line = f"3: wlan0    inet {self.address}/24 brd 192.168.1.255 scope global wlan0\n"
+            return 0, line if self.address else "", ""
+        return 0, "", ""
+
+
+def fresh_card(root: Path, supplicant: str = FRESH_SUPPLICANT) -> Path:
+    """The network files of a flashed image that has never had Wi-Fi."""
+    interfaces = root / "etc" / "network" / "interfaces"
+    interfaces.parent.mkdir(parents=True)
+    interfaces.write_text(FRESH_INTERFACES)
+    (root / "sys" / "class" / "net" / "wlan0").mkdir(parents=True)
+    return write_config(root, supplicant)
+
+
+def backend_on(root: Path, radio: FakeRadio) -> IfupdownBackend:
+    clock = Clock()
+    return IfupdownBackend(root, radio, sleep=clock.sleep, clock=clock)
+
+
+def test_the_derived_key_matches_the_standard_vector() -> None:
+    """IEEE 802.11i, annex H.4: passphrase "password", SSID "IEEE"."""
+    assert (
+        derive_psk("IEEE", "password")
+        == "f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e"
+    )
+
+
+def test_joining_a_fresh_card_declares_the_interface(tmp_path: Path) -> None:
+    """The failure on the first flashed card: ``ifup: unknown interface wlan0``."""
+    fresh_card(tmp_path)
+    radio = FakeRadio(["SCANNING", "ASSOCIATING", "COMPLETED"])
+
+    backend_on(tmp_path, radio).apply("home", "correct horse", country="DE")
+
+    stanza = (tmp_path / "etc" / "network" / "interfaces.d" / "wlan0.conf").read_text()
+    assert "allow-hotplug wlan0" in stanza
+    assert "iface wlan0 inet dhcp" in stanza
+    assert "wpa-conf /etc/wpa_supplicant/wpa_supplicant.conf" in stanza
+
+
+def test_the_interface_comes_up_in_its_own_unit(tmp_path: Path) -> None:
+    """Never ``ifup`` from the daemon: its children would die with the daemon."""
+    fresh_card(tmp_path)
+    radio = FakeRadio(["COMPLETED"])
+
+    backend_on(tmp_path, radio).apply("home", "correct horse")
+
+    assert ["systemctl", "--no-block", "restart", "ifup@wlan0.service"] in radio.calls
+    assert not [call for call in radio.calls if call[0] == "ifup"]
+
+
+def test_the_passphrase_is_not_stored(tmp_path: Path) -> None:
+    path = fresh_card(tmp_path)
+    radio = FakeRadio(["COMPLETED"])
+
+    backend_on(tmp_path, radio).apply("home", "correct horse", country="de")
 
     content = path.read_text()
-    assert "country=DE" in content
-    assert 'ssid="home"' in content
-    assert "newpass" in content
-    assert content.index('ssid="home"') < content.index('ssid="cafe"')
-    assert ["ifdown", "wlan0"] in runner.calls
-    assert ["ifup", "wlan0"] in runner.calls
-
-
-def test_a_failed_apply_restores_the_previous_config(tmp_path: Path) -> None:
-    path = write_config(tmp_path, CONFIG)
-
-    class FailingIfup(RecordingRunner):
-        def __call__(self, command: list[str]) -> tuple[int, str, str]:
-            if command[:2] == ["ifup", "wlan0"] and not self.calls.count(["ifup", "wlan0"]) > 0:
-                self.calls.append(command)
-                return 1, "", "no carrier"
-            return super().__call__(command)
-
-    backend = IfupdownBackend(tmp_path, FailingIfup())
-
-    with pytest.raises(WifiError, match="ifup failed"):
-        backend.apply("home", "newpass")
-
-    assert path.read_text() == CONFIG, "the old configuration must be back"
-
-
-def test_the_config_file_is_not_world_readable(tmp_path: Path) -> None:
-    path = write_config(tmp_path, CONFIG)
-    backend = IfupdownBackend(tmp_path, RecordingRunner())
-
-    backend.apply("home", "newpass")
-
+    assert "correct horse" not in content
+    assert f"psk={derive_psk('home', 'correct horse')}" in content
+    assert content.startswith("country=DE")
     assert path.stat().st_mode & 0o077 == 0
+
+
+def test_the_country_already_on_the_card_is_kept(tmp_path: Path) -> None:
+    path = fresh_card(tmp_path)
+
+    backend_on(tmp_path, FakeRadio(["COMPLETED"])).apply("home", "correct horse")
+
+    assert path.read_text().startswith("country=GB")
+
+
+def test_a_new_network_goes_before_the_saved_ones(tmp_path: Path) -> None:
+    path = fresh_card(tmp_path, CONFIG)
+
+    backend_on(tmp_path, FakeRadio(["COMPLETED"])).apply("home", "newpassword")
+
+    content = path.read_text()
+    assert content.index('ssid="home"') < content.index('ssid="cafe"')
+    assert content.count('ssid="home"') == 1
+    assert 'psk="secret"' not in content
+
+
+def test_a_wrong_passphrase_is_reported_and_undone(tmp_path: Path) -> None:
+    path = fresh_card(tmp_path)
+    radio = FakeRadio(["SCANNING", "ASSOCIATING", "4WAY_HANDSHAKE", "DISCONNECTED", "SCANNING"])
+
+    with pytest.raises(WifiError, match="refused the passphrase"):
+        backend_on(tmp_path, radio).apply("home", "wrong password")
+
+    assert path.read_text() == FRESH_SUPPLICANT, "the old configuration must be back"
+    assert not (tmp_path / "etc" / "network" / "interfaces.d" / "wlan0.conf").exists(), (
+        "a stanza with no network would make every boot wait for DHCP"
+    )
+    assert ["systemctl", "stop", "ifup@wlan0.service"] in radio.calls
+
+
+def test_a_network_that_is_not_there_is_reported(tmp_path: Path) -> None:
+    fresh_card(tmp_path)
+
+    with pytest.raises(WifiError, match="not found or is out of range"):
+        backend_on(tmp_path, FakeRadio(["SCANNING"])).apply("nowhere", "some password")
+
+
+def test_joined_without_an_address_is_reported(tmp_path: Path) -> None:
+    fresh_card(tmp_path)
+
+    with pytest.raises(WifiError, match="no address"):
+        backend_on(tmp_path, FakeRadio(["COMPLETED"], address="")).apply("home", "correct horse")
+
+
+def test_a_failed_change_goes_back_to_the_network_that_worked(tmp_path: Path) -> None:
+    """A frame that was online must not be stranded by a typo."""
+    path = fresh_card(tmp_path, CONFIG)
+    stanza = tmp_path / "etc" / "network" / "interfaces.d" / "wlan0.conf"
+    stanza.parent.mkdir()
+    stanza.write_text("allow-hotplug wlan0\niface wlan0 inet dhcp\n")
+    radio = FakeRadio(["SCANNING"], ssid="other")
+
+    with pytest.raises(WifiError):
+        backend_on(tmp_path, radio).apply("other", "some password")
+
+    assert path.read_text() == CONFIG
+    assert stanza.exists(), "the stanza was not ours to remove"
+    restarts = [call for call in radio.calls if call[:3] == ["systemctl", "--no-block", "restart"]]
+    assert len(restarts) == 2, "once for the attempt, once to go back"
+
+
+def test_an_existing_declaration_is_left_alone(tmp_path: Path) -> None:
+    fresh_card(tmp_path)
+    interfaces = tmp_path / "etc" / "network" / "interfaces"
+    interfaces.write_text("auto wlan0\niface wlan0 inet dhcp\n")
+    radio = FakeRadio(["COMPLETED"])
+
+    backend_on(tmp_path, radio).apply("home", "correct horse")
+
+    assert not (tmp_path / "etc" / "network" / "interfaces.d" / "wlan0.conf").exists()
+    assert ["systemctl", "--no-block", "restart", "networking.service"] in radio.calls
+
+
+def test_a_frame_without_a_radio_says_so(tmp_path: Path) -> None:
+    write_config(tmp_path, FRESH_SUPPLICANT)
+
+    with pytest.raises(WifiError, match="no wlan0 interface"):
+        backend_on(tmp_path, FakeRadio(["COMPLETED"])).apply("home", "correct horse")
+
+
+@pytest.mark.parametrize(
+    ("ssid", "password", "message"),
+    [
+        ("home", "short", "8 to 63"),
+        ("home", "x" * 64, "8 to 63"),
+        ("home", "line\nbreak!", "8 to 63"),
+        ('ho"me', "correct horse", "cannot be stored"),
+        ("", "correct horse", "1 to 32"),
+        ("x" * 33, "correct horse", "1 to 32"),
+    ],
+)
+def test_input_that_would_break_the_config_is_refused(
+    tmp_path: Path, ssid: str, password: str, message: str
+) -> None:
+    """wpa_supplicant rejects the whole file, saved networks included."""
+    path = fresh_card(tmp_path)
+
+    with pytest.raises(WifiError, match=message):
+        backend_on(tmp_path, FakeRadio(["COMPLETED"])).apply(ssid, password)
+
+    assert path.read_text() == FRESH_SUPPLICANT
+
+
+def test_an_open_network_has_no_key(tmp_path: Path) -> None:
+    path = fresh_card(tmp_path)
+
+    backend_on(tmp_path, FakeRadio(["COMPLETED"], ssid="cafe")).apply("cafe", "")
+
+    content = path.read_text()
+    assert "key_mgmt=NONE" in content
+    assert "psk" not in content
+
+
+# -- scanning before the first join ------------------------------------------
+
+IW_SCAN = """\
+BSS 74:83:c2:84:08:3f(on wlan0)
+\tlast seen: 1234.567s [boottime]
+\tfreq: 2462
+\tcapability: ESS Privacy ShortSlotTime RadioMeasure (0x1411)
+\tsignal: -32.00 dBm
+\tSSID: Lord of the Ping
+\tRSN:\t * Version: 1
+BSS 74:83:c2:84:08:40(on wlan0)
+\tfreq: 5180
+\tcapability: ESS Privacy (0x0011)
+\tsignal: -61.00 dBm
+\tSSID: Lord of the Ping
+BSS aa:bb:cc:dd:ee:ff(on wlan0)
+\tfreq: 2412
+\tcapability: ESS ShortSlotTime (0x0401)
+\tsignal: -70.00 dBm
+\tSSID: Cafe Guest
+BSS 11:22:33:44:55:66(on wlan0)
+\tfreq: 2437
+\tcapability: ESS Privacy (0x0011)
+\tsignal: -80.00 dBm
+\tSSID: \\x00\\x00\\x00\\x00
+"""
+
+
+def test_iw_scan_parsing() -> None:
+    networks = parse_iw_scan(IW_SCAN)
+
+    assert [(n.ssid, n.signal, n.secured) for n in networks] == [
+        ("Lord of the Ping", -32, True),
+        ("Cafe Guest", -70, False),
+    ], "one entry per name, strongest first, hidden networks left out"
+
+
+def test_scanning_works_before_any_supplicant_runs(tmp_path: Path) -> None:
+    """A fresh frame has no wpa_supplicant: it starts with the first join."""
+    fresh_card(tmp_path)
+
+    class NoSupplicant(RecordingRunner):
+        def __call__(self, command: list[str]) -> tuple[int, str, str]:
+            self.calls.append(command)
+            if command[0] == "wpa_cli":
+                return 255, "", "Failed to connect to non-global ctrl_ifname: wlan0"
+            if command[:2] == ["iw", "dev"]:
+                return 0, IW_SCAN, ""
+            return 0, "", ""
+
+    radio = NoSupplicant()
+    clock = Clock()
+
+    networks = IfupdownBackend(tmp_path, radio, sleep=clock.sleep, clock=clock).scan()
+
+    assert [network.ssid for network in networks] == ["Lord of the Ping", "Cafe Guest"]
+    assert ["ip", "link", "set", "wlan0", "up"] in radio.calls

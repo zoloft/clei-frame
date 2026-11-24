@@ -492,6 +492,34 @@ async def test_a_sealed_password_provisions_the_frame_over_bluetooth(wifi_tunnel
 
 
 @pytest.mark.asyncio
+async def test_a_join_makes_the_frame_advertise_on_the_new_network(wifi_tunnel) -> None:
+    """A frame that booted offline published nothing; joining must fix that."""
+    from clei_frame.net.secrets import seal
+
+    board, pairing, secrets, _wifi = wifi_tunnel
+    token = await pair_over_ble(board, pairing)
+    announced: list[str] = []
+
+    async def announce() -> None:
+        announced.append("again")
+
+    board._service.on_network_changed = announce
+
+    answer = await call(
+        board,
+        {
+            "token": token,
+            "command": "wifi.join",
+            "args": {"ssid": "home", "password": seal(secrets.public_key_bytes(), "hunter2")},
+        },
+    )
+
+    assert answer["ok"] is True, answer
+    assert announced == ["again"]
+    assert "address" in answer["result"]
+
+
+@pytest.mark.asyncio
 async def test_a_plaintext_password_is_refused_over_bluetooth(wifi_tunnel) -> None:
     board, pairing, _secrets, wifi = wifi_tunnel
     token = await pair_over_ble(board, pairing)
@@ -549,3 +577,26 @@ def test_a_real_adapter_is_used(tmp_path: Path) -> None:
     (adapter / "address").write_text("B8:27:EB:13:AC:30\n")
 
     assert controller_usable(tmp_path) == (True, "")
+
+
+@pytest.mark.asyncio
+async def test_logs_fit_one_bluetooth_message(wifi_tunnel) -> None:
+    """With no network, the tunnel is the only way to learn why a join failed."""
+    from clei_frame.ble import framing
+
+    board, pairing, _secrets, _wifi = wifi_tunnel
+    token = await pair_over_ble(board, pairing)
+
+    class Buffer:
+        def lines(self, limit: int = 100) -> list[str]:
+            return [f"line {number} " + "x" * 200 for number in range(200)][-limit:]
+
+    board._service.log_buffer = Buffer()
+
+    answer = await call(board, {"token": token, "command": "logs", "args": {"limit": 200}})
+
+    assert answer["ok"] is True
+    lines = answer["result"]["lines"]
+    assert lines[-1].startswith("line 199 "), "the newest line survives the trim"
+    assert 1 < len(lines) < 200
+    assert len(framing.encode(answer)) <= framing.MAX_MESSAGE

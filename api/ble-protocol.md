@@ -93,7 +93,7 @@ shared dispatcher.
 | --- | --- |
 | `wifi.status` | `{}` → `{"connected": bool, "ssid": "...", "address": "...", "signal": n, "last_result": {...}}` |
 | `wifi.scan` | `{}` → `{"networks": [{"ssid": "...", "signal": dBm, "secured": bool}]}` |
-| `wifi.join` | `{"ssid": "...", "password": "<sealed>", "country": "DE"}` → `{"ssid": "...", "joined": true}` |
+| `wifi.join` | `{"ssid": "...", "password": "<sealed>", "country": "DE"}` → `{"ssid": "...", "joined": true, "address": "192.168.1.50"}` |
 
 `password` is **sealed to the key from pairing**, not sent in the clear: the
 link is unencrypted and the Wi-Fi passphrase is the one secret worth
@@ -109,6 +109,24 @@ answers `202` and applies in the background because the interface drops
 mid-request. Over Bluetooth the interface dropping does not cut the link, and
 the client needs to know whether it worked before it goes looking for the frame
 on the LAN.
+
+The frame answers when the interface has an address, or after **45 seconds**
+without one, so a client must wait longer than that. A failure rolls the
+configuration back and says which kind it was:
+
+| `error` contains | Meaning |
+| --- | --- |
+| `refused the passphrase` | the access point answered and rejected the key |
+| `not found or is out of range` | no association was attempted |
+| `no address` | associated, but DHCP gave nothing |
+| `no wlan0 interface` | the frame has no usable radio |
+| `8 to 63 printable characters` | not a valid WPA passphrase; nothing was changed |
+
+An empty password joins an open network.
+
+`logs` (`{"limit": n}` → `{"lines": [...]}`) returns the newest daemon log
+lines that fit one message. On a frame with no network it is the only way to
+learn more than the error string.
 
 ## Large payloads: explicit chunks, not a byte stream
 

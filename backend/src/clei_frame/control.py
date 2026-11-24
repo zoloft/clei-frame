@@ -72,6 +72,7 @@ class FrameService:
         # for sealed secrets, shared by HTTP and Bluetooth.
         self.wifi: Any = None
         self.secrets: Any = None
+        self.on_network_changed: Any = None
         self.wifi_result: dict[str, Any] = {}
 
     # -- drawing -----------------------------------------------------------
@@ -312,6 +313,17 @@ class FrameService:
     def log_lines(self, limit: int = 100) -> list[str]:
         return self.log_buffer.lines(limit) if self.log_buffer is not None else []
 
+    def log_tail(self, limit: int = 30, max_bytes: int = 6000) -> dict[str, Any]:
+        """The newest log lines that fit one Bluetooth message.
+
+        A frame that failed to join Wi-Fi has no other way to say why: there
+        is no network for SSH or HTTP, and the tunnel caps a message at 8 KiB.
+        """
+        lines = self.log_lines(max(1, min(limit, 200)))
+        while len(lines) > 1 and len(json.dumps(lines)) > max_bytes:
+            lines = lines[1:]
+        return {"lines": lines}
+
     async def pair(self, code: str, client_name: str) -> dict[str, Any]:
         """Exchange a panel code for a token. Shared by HTTP and Bluetooth."""
         if self.pairing is None or self.tokens is None:
@@ -389,11 +401,20 @@ class FrameService:
             await asyncio.to_thread(self.wifi.apply, ssid.strip(), password, country)
         except Exception as error:  # WifiError and anything else
             self.wifi_result = {"ok": False, "ssid": ssid, "detail": str(error)}
+            logger.warning("could not join Wi-Fi %s: %s", ssid, error)
             raise CommandError(f"could not join {ssid}: {error}") from error
 
         self.wifi_result = {"ok": True, "ssid": ssid}
-        logger.info("joined Wi-Fi %s", ssid)
-        return {"ssid": ssid, "joined": True}
+        status = await asyncio.to_thread(self.wifi.status)
+        logger.info("joined Wi-Fi %s as %s", ssid, status.address or "an unknown address")
+        if self.on_network_changed is not None:
+            # A frame that started with no network advertised nothing; without
+            # this it would stay invisible on the LAN until the next start.
+            try:
+                await self.on_network_changed()
+            except Exception:
+                logger.exception("could not advertise on the new network")
+        return {"ssid": ssid, "joined": True, "address": status.address}
 
     async def start_pairing(self) -> dict[str, Any]:
         """Open a pairing window and put the code on the panel."""
@@ -449,6 +470,8 @@ class FrameService:
                     return await self.request_power_off()
                 case "pairing.start":
                     return await self.start_pairing()
+                case "logs":
+                    return self.log_tail(int(args.get("limit", 30)))
                 case "wifi.status":
                     return self.wifi_status()
                 case "wifi.scan":
