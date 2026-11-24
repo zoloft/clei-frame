@@ -56,10 +56,15 @@ say() { [ "$quiet" -eq 1 ] || echo "$@"; }
 # A Witty Pi answers at 0x08 on i2c-1. The TXD overlay is only safe on a board
 # that has one: on boards where GPIO14 carries the serial console, claiming it
 # as an LED would break that console.
+WITTY_LINE='dtoverlay=gpio-led,gpio=14,label=witty-txd,trigger=default-on'
+
 has_witty_pi() {
     # An image is built on a machine with no board to probe; the image is for
     # a frame, so the build says so rather than guessing from a missing I2C bus.
     [ "${CLEI_FRAME_ASSUME_WITTYPI:-0}" = 1 ] && return 0
+    # Without i2c-dev there is no /dev/i2c-1 and every probe fails, whatever
+    # is on the bus. Measured on a flashed card, 2026-11-24.
+    modprobe i2c-dev >/dev/null 2>&1 || true
     python3 - <<'PY' >/dev/null 2>&1
 from smbus2 import SMBus
 try:
@@ -74,8 +79,12 @@ required_lines() {
     echo 'dtparam=spi=on'
     echo 'dtparam=i2c_arm=on'
     echo 'dtoverlay=spi0-0cs'
-    if has_witty_pi; then
-        echo 'dtoverlay=gpio-led,gpio=14,label=witty-txd,trigger=default-on'
+    # Kept once it is there. A probe that finds nothing is not proof that the
+    # board is gone (no driver, MCU asleep), and the two mistakes are not
+    # equal: keeping the line costs a serial console, dropping it lets the
+    # power board cut power at every boot (T18). --revert still removes it.
+    if has_witty_pi || block_lines | grep -qxF "$WITTY_LINE"; then
+        echo "$WITTY_LINE"
     fi
 }
 

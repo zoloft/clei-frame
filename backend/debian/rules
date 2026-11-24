@@ -34,6 +34,10 @@ override_dh_auto_install:
 	install -d debian/clei-frame/etc/clei-frame
 	install -m 0644 debian/config.toml debian/clei-frame/etc/clei-frame/config.toml
 
+	install -d debian/clei-frame/usr/lib/modules-load.d
+	install -m 0644 debian/modules-load.conf \
+		debian/clei-frame/usr/lib/modules-load.d/clei-frame.conf
+
 	install -d debian/clei-frame/usr/share/doc/clei-frame
 	install -m 0644 ../README.md debian/clei-frame/usr/share/doc/clei-frame/README.md
 

@@ -178,3 +178,41 @@ def test_adding_the_witty_pi_keeps_the_other_lines(bare_config: Path) -> None:
     text = bare_config.read_text()
     for line in (*REQUIRED, "dtoverlay=gpio-led,gpio=14,label=witty-txd,trigger=default-on"):
         assert counts(text, line) == 1, f"{line} appears {counts(text, line)} times"
+
+
+def test_a_probe_that_finds_nothing_does_not_remove_the_witty_pi_line(bare_config: Path) -> None:
+    """Regression, found on a flashed card: a reinstall dropped the line.
+
+    The image is built with the Witty Pi assumed. On the frame the package's
+    install step probed I2C, found no device node, and rebuilt the block
+    without the overlay that stops the power board cutting power at boot.
+    """
+    overlay = "dtoverlay=gpio-led,gpio=14,label=witty-txd,trigger=default-on"
+    assumed = {
+        **os.environ,
+        "CLEI_FRAME_SETUP_CONFIG": str(bare_config),
+        "CLEI_FRAME_ASSUME_WITTYPI": "1",
+    }
+    subprocess.run([str(SCRIPT), "--apply"], capture_output=True, env=assumed, check=False)  # noqa: S603
+    before = bare_config.read_text()
+    assert counts(before, overlay) == 1
+
+    # The same command without the assumption, on a machine with no board.
+    result = run(bare_config, "--apply")
+
+    assert bare_config.read_text() == before
+    assert "already complete" in result.stdout
+    assert run(bare_config, "--check").returncode == 0
+
+
+def test_revert_still_removes_the_witty_pi_line(bare_config: Path) -> None:
+    assumed = {
+        **os.environ,
+        "CLEI_FRAME_SETUP_CONFIG": str(bare_config),
+        "CLEI_FRAME_ASSUME_WITTYPI": "1",
+    }
+    subprocess.run([str(SCRIPT), "--apply"], capture_output=True, env=assumed, check=False)  # noqa: S603
+
+    run(bare_config, "--revert")
+
+    assert "witty-txd" not in bare_config.read_text()

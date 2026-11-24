@@ -41,6 +41,11 @@ tests; also handy for a dry run.
 .B CLEI_FRAME_ASSUME_WITTYPI
 Set to \fB1\fR to include the Witty Pi lines without probing I2C. Image
 builds use this, because the machine building the image has no board.
+.SH NOTES
+Once the Witty Pi line is in the managed block it is kept, even when a later
+probe finds no Witty Pi: a probe can fail for reasons that have nothing to do
+with the board, and without the line the power board cuts power at boot. Use
+\fB\-\-revert\fR to remove it.
 .SH FILES
 .TP
 .I /boot/firmware/config.txt
