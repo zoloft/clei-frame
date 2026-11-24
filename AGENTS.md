@@ -34,25 +34,32 @@ on `main`.
 
 ### The frame, as it stands
 
-- Stack: Inky Impression 13.3" on a Witty Pi 4 Mini on a Pi Zero W, soldered
-  header, powered through the Witty Pi's USB-C, no battery yet.
-- Boot config beyond DietPi's defaults:
+Since 2026-11-24 the board runs a card flashed from the `v0.1.0-rc3` release
+image, commissioned over Bluetooth, with later fixes installed by
+`make deploy`. The older hand-built DietPi card (lab scripts, `~/lab-venv`,
+the `dietpi` login) is with the user and is no longer what boots.
+
+- Stack: Inky Impression 13.3" and a Pi Zero W, soldered header. The Witty Pi
+  4 Mini **does not answer on I2C** (`0x08`); only the panel's EEPROM (`0x50`)
+  does. Whether it is still in the stack is an open question for the user
+  (`brain/validation/first-boot.md`).
+- Boot config: one block managed by `clei-frame-setup`, holding
+  `dtparam=spi=on`, `dtparam=i2c_arm=on`, `dtoverlay=spi0-0cs` and
   `dtoverlay=gpio-led,gpio=14,label=witty-txd,trigger=default-on` (holds TXD
-  high so the power board does not cut power at boot, decision T18), plus
-  `dtoverlay=spi0-0cs`, `dtparam=spi=on`, `dtparam=i2c_arm=on`. A backup of
-  the original file is at `/boot/firmware/config.txt.clei-lab-backup`.
+  high so the power board does not cut power at boot, decision T18). The
+  file as DietPi shipped it is at `/boot/firmware/config.txt.clei-frame-backup`.
 - Nothing may drive GPIO17 (decision T20): it is the panel's BUSY line, and
   the Witty Pi latches it low after a SYS_UP pulse, which wedges the panel
-  until a power cycle. The lab SYS_UP unit has been deleted.
+  until a power cycle.
 - The daemon is installed and enabled: `clei-framectl status` shows it, and
   `make deploy` upgrades it. Deploy uses `dpkg -i`, because apt skips a package
   whose version has not changed.
-- The frame is paired with one client (the Bruno run). To pair again, unpaired
-  clients need a code: a fresh frame shows it at boot; a paired frame shows the
-  photo instead.
-- `bluez-firmware` is installed; without it the Bluetooth address is the
-  placeholder `AA:AA:AA:AA:AA:AA`.
-- `~/lab-venv` plus `~/lab/` hold the experiment scripts.
+- The frame is paired with one client (`tools/ble_client.py`, whose token is
+  in `~/.config/clei-frame/tokens.json` on the development machine). To pair
+  another, press the information button twice within a minute: the panel
+  shows a new code.
+- SSH is on because `ssh` and `authorized_keys` are on the boot partition
+  (T24). Removing `ssh` turns it off at the next boot.
 
 ## Routine commands
 
@@ -96,19 +103,22 @@ The planned layout for the code that follows (`api/`, `api-tests/`, `image/`,
 ## The development board
 
 ```
-ssh dietpi@192.168.1.71
+ssh root@192.168.1.71
 ```
 
-- Key login, passwordless `sudo`.
+- Key login as `root`, no password logins at all. The server is Dropbear,
+  which has no SFTP: `scp` fails, so copy files with
+  `ssh root@192.168.1.71 'cat > file' < file`.
 - It is a **Pi Zero W** (ARMv6, one core), not a Zero 2 W. Commands are slow:
   `apt-cache` takes seconds per package, importing FastAPI takes 15 s. Use
   generous timeouts.
 - Shell quoting over SSH is fragile. Write a script locally and run it with
-  `ssh dietpi@192.168.1.71 bash -s < script.sh`.
-- `i2cdetect` and friends are in `/usr/sbin`; use `sudo`.
+  `ssh root@192.168.1.71 bash -s < script.sh`.
+- `/dev/i2c-1` needs the `i2c-dev` module, which the package loads at boot
+  from `/usr/lib/modules-load.d/clei-frame.conf`. `i2cdetect` is not installed.
 - Logs are kept in RAM and vanish at power-off.
-- Hardware experiments run from `~/lab-venv` (`inky` 2.6.0 plus the system
-  numpy and Pillow); see `tools/lab/README.md`.
+- The lab scripts in `tools/lab/` ran from `~/lab-venv` on the old card; this
+  card has no such environment.
 - The old `clei-frame 0.2.0` prototype is gone, purged on 2026-11-19.
 - Bluetooth only has a real address because `bluez-firmware` is installed;
   without it `hci0` comes up as `AA:AA:AA:AA:AA:AA` and BLE must not be used.

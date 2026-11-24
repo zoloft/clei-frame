@@ -3,9 +3,9 @@
 | | |
 | --- | --- |
 | Last updated | 2026-11-24 |
-| Current position | M6: `v0.1.0-rc1` is published with the `.deb` and both images; a version tag now publishes automatically. Hardware validation is still pending. |
-| Next task | Fix what the rc3 card showed (status Wi-Fi placeholder, clock never set, `PUT /v1/time` missing), then a way to reopen pairing from the frame |
-| Blocked on | M6-05 and M6-07 need the user at the frame with the flashed card; M6-02 and M6-08 need more hardware; battery operation needs the GPIO17 solder joint (O14) |
+| Current position | M6: an image flashed from `v0.1.0-rc3` booted on the Zero W, was commissioned over Bluetooth and shows photos (M6-05 done). The fixes found there are deployed to the frame but not yet in a release. |
+| Next task | Cut `v0.1.0-rc4` with those fixes; M6-07 then needs one more flash to prove the released image, and the information-button pairing gesture needs a press (T26) |
+| Blocked on | The Witty Pi does not answer on I2C (question for the user); M6-02 and M6-08 need more hardware; battery operation needs the GPIO17 solder joint (O14) |
 
 Keep this table current: it is the first thing read when work resumes.
 
@@ -556,20 +556,17 @@ provisioned and displays an uploaded photo.
   compresses with `xz` and writes a checksum; it also boots the daemon inside
   the image and requires `/v1/info` to answer. Output: 255 MiB compressed,
   1.47 GiB unpacked, about ten minutes per build.
-- [~] **M6-05** First boot of a flashed card: unique ID and hostname,
-  filesystem resize, new host keys, setup screen appears. First attempt
-  (rc2, 2026-11-24): the card booted, showed the pairing code and paired over
-  Bluetooth, then `wifi.join` failed with `ifup: unknown interface wlan0`,
-  because DietPi declares `wlan0` in the first-boot service the image
-  disables. Fixed in rc3 together with scanning before any supplicant runs,
-  the interface restart moving to its own systemd unit, and named join
-  failures; record in `brain/validation/first-boot.md`. Second attempt (rc3):
-  pairing, the Wi-Fi join over Bluetooth, mDNS and a photo upload over the
-  LAN all worked. Still to observe: filesystem resize and host keys (SSH is
-  off on that card). Three defects found: `/v1/status` reports Wi-Fi as
-  disconnected (placeholder), the clock is never set after a join, and
-  `PUT /v1/time` has no route. Pre-seeding Wi-Fi through `dietpi-wifi.txt`
-  does not work on this image.
+- [x] **M6-05** First boot of a flashed card, on `v0.1.0-rc3` (the rc2 card
+  failed at `wifi.join`; see `brain/validation/first-boot.md`). Observed on
+  the Zero W: the setup screen and code, pairing and the Wi-Fi join over
+  Bluetooth, mDNS after the join, the root filesystem grown to the card
+  (59 G), host keys generated on the device, install stage 2, the hostname
+  `eink-b6b3b87d` after the reboot, and a photo uploaded and shown. Defects
+  found and fixed on the way: the Wi-Fi placeholder in `/v1/status`, the
+  missing `PUT /v1/time`, no time sync after a join, a reinstall that dropped
+  the Witty Pi boot line (T25), and `i2c-dev` not loaded. Pre-seeding Wi-Fi
+  through `dietpi-wifi.txt` does **not** work on this image and is not
+  planned to; Bluetooth is the path.
 - [x] **M6-06** Image security (O5, T24): no password is accepted over the
   network. Dropbear is off in release images, runs with `-s` (passwords
   refused), and is enabled only by an `ssh` file on the boot partition, with

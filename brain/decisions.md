@@ -253,3 +253,31 @@ Console login still uses DietPi's default password. That is physical access,
 not network access, and it keeps a recovery path; locking the accounts would
 make a misconfigured image unrecoverable without a card reader. M6-10 tells
 the user to change it.
+
+### T25. A failed probe never removes the Witty Pi boot line
+
+`clei-frame-setup` adds `dtoverlay=gpio-led,gpio=14,...` when it finds the
+Witty Pi on I2C, or when an image build assumes one. Once the line is in the
+managed block it stays there, whatever later probes say; only `--revert`
+removes it.
+
+The reason is what happened on the first flashed card: installing a new
+package there probed I2C, found no device node (the image did not load
+`i2c-dev`), concluded there was no Witty Pi and rebuilt the block without the
+line. The next boot would have let the power board cut power. The two
+mistakes are not equal: keeping the line on a board without a Witty Pi costs a
+serial console; dropping it on a board with one makes it unbootable until the
+card is edited in a reader.
+
+### T26. Pressing the information button twice reopens pairing
+
+A paired frame shows no code, so a frame whose only paired device is lost, or
+whose token was never saved, could not be paired again without a card reader.
+Being able to press the frame's buttons is the same authority as reading the
+code off its panel (D7), so the frame can reopen pairing by itself.
+
+The gesture is the information button, twice within a minute; the information
+screen says so. A long press was the first idea and is not available: the
+panel buttons are read as falling edges only (T19), and holding one cannot be
+told from pressing it without changing edge handling that was measured on the
+board. *Reopen if:* the buttons are ever read on both edges.

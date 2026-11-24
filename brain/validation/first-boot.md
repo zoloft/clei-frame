@@ -79,7 +79,7 @@ token. Checked from the development machine over the LAN.
 | SSH | port 22 refused, as a release image should |
 
 Not checked: what the panel looks like (needs eyes), filesystem resize and
-host keys (SSH is off on this card).
+host keys (SSH is off on this card; see the SSH session below).
 
 ### Defects found
 
@@ -94,3 +94,69 @@ host keys (SSH is off on this card).
    machine** (`curl`, `getent`), although that machine's Avahi daemon resolves
    it over D-Bus and the frame answers a direct query. Cause not found; it
    looks like the resolver setup of that machine rather than the frame.
+
+## 2026-11-24, same card, over SSH
+
+The user put `ssh` and `authorized_keys` on the boot partition. Login as
+`root` with the key worked after the next boot.
+
+| Check | Result |
+| --- | --- |
+| Filesystem resize | root is 59 G on a 59.5 G card |
+| Host keys | generated on the device; the ed25519 fingerprint in `known_hosts` matches the frame's own key |
+| Install stage | `2`, so DietPi's post-boot finalising ran |
+| Hostname after the reboot | `eink-b6b3b87d` |
+| Clock after a boot with a network | correct to the second |
+
+So the clock defect is narrower than first recorded: the time is set at boot
+when a network exists, and was only wrong in the session that booted offline.
+
+### Defects 1 to 3, fixed and checked on the frame
+
+| Fix | Check on the frame |
+| --- | --- |
+| `/v1/status` reports the real Wi-Fi state | `connected: true`, `Lord of the Ping`, `192.168.1.71` |
+| `PUT /v1/time` exists | `204` with the current time, `400` for `12`, `401` without a token |
+| `time.set` over Bluetooth | answered `ok`; the log shows the clock being set |
+| A join asks NTP for the time | the command the daemon runs (`systemctl --no-block restart systemd-timesyncd`) synced within 15 s when run by hand; not exercised as part of a join |
+| `logs` over Bluetooth | returned the newest lines |
+| The client keeps the token | later commands ran with no `--token` |
+
+### A regression caused by the first deploy, and undone
+
+`make deploy` runs the package's install step, which runs
+`clei-frame-setup --apply`. On this card that step probed I2C for the Witty
+Pi, found no `/dev/i2c-1`, concluded there was no Witty Pi, and rebuilt the
+managed block in `config.txt` **without**
+`dtoverlay=gpio-led,gpio=14,label=witty-txd,trigger=default-on`. The image had
+been built with that line (T23). The frame kept running, because the overlay
+was already loaded, but the next boot would have started without it.
+
+The line was put back within minutes with
+`CLEI_FRAME_ASSUME_WITTYPI=1 clei-frame-setup --apply`, before any reboot, and
+the file was compared with the backup: identical outside the block.
+
+Two causes, both fixed:
+
+- **The image never loaded `i2c-dev`.** `dtparam=i2c_arm=on` creates the bus,
+  not the device node. DietPi's own I2C switch does both; the package only did
+  the first. The package now ships `/usr/lib/modules-load.d/clei-frame.conf`,
+  and the setup script loads the module before it probes.
+- **A failed probe removed the line.** It is now kept once present (T25). A
+  reinstall on the frame afterwards printed `boot configuration already
+  complete` and left the block alone.
+
+### Open: the Witty Pi does not answer
+
+With `i2c-dev` loaded, a scan of bus 1 finds `0x50` (the panel's EEPROM) and
+nothing at `0x08`. The daemon therefore logs `no Witty Pi found; power
+management is unavailable`, as it also did on the old card on 2026-11-23.
+Whether the board is still in the stack, and how the frame is powered, is a
+question for the user.
+
+### Not checked on hardware
+
+- Pressing the information button twice to reopen pairing (T26): covered by
+  tests that build the daemon in simulation, not yet by a finger.
+- `scp` to the frame does not work: Dropbear has no SFTP. `tools/deploy.sh`
+  sends the package through `ssh` instead.
