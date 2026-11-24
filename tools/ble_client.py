@@ -5,9 +5,13 @@
     python3 tools/ble_client.py --info
     python3 tools/ble_client.py --pair 123456
     python3 tools/ble_client.py --pair 123456 --wifi "My network" --wifi-country DE
-    python3 tools/ble_client.py --command status --token <token>
-    python3 tools/ble_client.py --benchmark --token <token>
-    python3 tools/ble_client.py --upload photo.jpg --token <token>
+    python3 tools/ble_client.py --command status
+    python3 tools/ble_client.py --command logs
+    python3 tools/ble_client.py --benchmark
+    python3 tools/ble_client.py --upload photo.jpg
+
+Pairing saves the token in ~/.config/clei-frame/tokens.json, by Bluetooth
+address, and later commands use it; --token overrides it.
 
 Uses bleak (Linux backend: BlueZ over D-Bus). The framing is imported from the
 backend package so the tool cannot drift from the protocol; the shared vectors
@@ -37,6 +41,30 @@ SERVICE_UUID = "c1e1f0a0-0001-4a00-8000-000000000000"
 REQUEST_UUID = "c1e1f0a0-0002-4a00-8000-000000000000"
 RESPONSE_UUID = "c1e1f0a0-0003-4a00-8000-000000000000"
 INFO_UUID = "c1e1f0a0-0004-4a00-8000-000000000000"
+
+
+TOKEN_FILE = Path(
+    os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config", "clei-frame", "tokens.json"
+)
+
+
+def saved_tokens() -> dict[str, str]:
+    """Tokens from earlier pairings, by Bluetooth address."""
+    try:
+        return json.loads(TOKEN_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_token(address: str, token: str) -> None:
+    """Keep the token: it is shown once, and a frame with no network and no
+    token can only be recovered with a card reader."""
+    tokens = saved_tokens()
+    tokens[address.upper()] = token
+    TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    TOKEN_FILE.touch(mode=0o600)
+    TOKEN_FILE.chmod(0o600)
+    TOKEN_FILE.write_text(json.dumps(tokens, indent=2) + "\n")
 
 
 class Link:
@@ -152,7 +180,7 @@ async def join_wifi(link: Link, client: BleakClient, args, paired_key: str | Non
     )
     print(json.dumps(answer, indent=2))
     if not answer.get("ok"):
-        print("\nwhy: tools/ble_client.py --token <token> --command logs", file=sys.stderr)
+        print("\nwhy: tools/ble_client.py --command logs", file=sys.stderr)
     return 0 if answer.get("ok") else 1
 
 
@@ -180,7 +208,8 @@ async def run(args) -> int:
                 return 1
             args.token = answer["result"]["token"]
             paired_key = answer["result"].get("key")
-            print(f"\ntoken: {args.token}")
+            save_token(client.address, args.token)
+            print(f"\ntoken: {args.token}\nsaved in {TOKEN_FILE}")
             if not args.wifi:
                 return 0
 
@@ -188,7 +217,11 @@ async def run(args) -> int:
             return await probe_writes(link, client)
 
         if not args.token:
-            print("this command needs --token", file=sys.stderr)
+            args.token = saved_tokens().get(client.address.upper())
+            if args.token:
+                print(f"using the token saved for {client.address}", flush=True)
+        if not args.token:
+            print("this command needs --token, or --pair once", file=sys.stderr)
             return 2
 
         if args.wifi:

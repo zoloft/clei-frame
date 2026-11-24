@@ -7,7 +7,7 @@
 # Witty Pi switch first if it is dark.
 set -eu
 
-HOST=${HOST:-dietpi@192.168.1.71}
+HOST=${HOST:-root@192.168.1.71}
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 DEB=${1:-}
 
@@ -17,7 +17,9 @@ fi
 [ -n "$DEB" ] && [ -f "$DEB" ] || { echo "no .deb found; run make deb first" >&2; exit 1; }
 
 echo "deploying $(basename "$DEB") to $HOST"
-scp -q "$DEB" "$HOST:/tmp/clei-frame.deb"
+# Through ssh rather than scp: the image's SSH server is Dropbear, which has
+# no SFTP subsystem, and current scp needs one.
+ssh "$HOST" 'cat > /tmp/clei-frame.deb' < "$DEB"
 # dpkg -i rather than apt: while the version does not change between builds,
 # apt treats the package as current and does nothing, silently leaving the old
 # files on the device. dpkg reinstalls unconditionally.

@@ -6,7 +6,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-PI_HOST ?= dietpi@192.168.1.71
+PI_HOST ?= root@192.168.1.71
 DEV_IMAGE ?= clei-frame-dev
 BACKEND := backend
 
