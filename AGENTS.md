@@ -14,6 +14,7 @@ image builder, and later a Kotlin Multiplatform companion app.
 3. Read `brain/open-questions.md`. Open questions (O) need the user's answer
    or a measurement; do not decide them alone.
 4. Read `brain/hardware.md` before touching anything that involves the board.
+5. Read `DESIGN.md` before designing or implementing any companion app UI.
 
 ## Current state
 
@@ -90,6 +91,7 @@ the list and the imports disagree.
 
 | Path | Content |
 | --- | --- |
+| `DESIGN.md` | Companion app design system, tokens, screen inventory, and Figma link |
 | `brain/plan.md` | Milestones, tasks, gates, risks |
 | `brain/decisions.md` | Decision log |
 | `brain/open-questions.md` | Questions waiting for the user or for a measurement, and resolved ones |
