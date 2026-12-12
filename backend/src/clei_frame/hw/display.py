@@ -38,10 +38,12 @@ Size = tuple[int, int]
 # of those gaps leaves the image unwritten and the controller latched.
 STABLE_SECONDS = 2.0
 
-# Measured on the frame: 10.5 s at fast, 13 s at medium, 23 s at normal, to
-# which the stable window above is added. These caps sit just past that, so a
-# refresh whose BUSY line is missed costs a few seconds rather than a minute.
-REFRESH_TIMEOUTS = {"fast": 15.0, "medium": 20.0, "normal": 30.0}
+# Measured on the first frame: 10.5 s at fast, 13 s at medium and 23 s at
+# normal. The assembled stack has taken 35 s for the same photo, so these caps
+# are the vendor's own 65 s bounded per speed rather than a few seconds past
+# the old measurement: the cap is only a guard against a missing BUSY line, and
+# a cap that expires during a real refresh powers the panel down mid-update.
+REFRESH_TIMEOUTS = {"fast": 30.0, "medium": 45.0, "normal": 60.0}
 REFRESH_TIMEOUT = REFRESH_TIMEOUTS["normal"]
 POLL_SECONDS = 0.02
 
@@ -132,8 +134,11 @@ class InkyDisplay:
         }
         self._device = Inky(speed=self._speeds[speed], busy_pin=busy_pin)
         self.size: Size = (self._device.width, self._device.height)
+        self._timeout = REFRESH_TIMEOUTS[speed]
         # Our wait replaces the library's; everything else stays the same.
-        self._device._refresh_wait = lambda timeout=None: wait_until_ready(self._device)
+        self._device._refresh_wait = lambda timeout=None: wait_until_ready(
+            self._device, self._timeout
+        )
         logger.info(
             "panel ready: %sx%s, %s refresh, BUSY on GPIO%d",
             self.size[0],
