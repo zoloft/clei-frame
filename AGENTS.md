@@ -40,11 +40,12 @@ image, commissioned over Bluetooth, with later fixes installed by
 `make deploy`. The older hand-built DietPi card (lab scripts, `~/lab-venv`,
 the `dietpi` login) is with the user and is no longer what boots.
 
-- Stack: Inky Impression 13.3" and a Pi Zero W, soldered header, on mains.
-  The Witty Pi 4 Mini is **not in the stack** (user, 2026-11-24): it is
-  waiting for pogo pins, to be connected through the affected pins only. Only
-  the panel's EEPROM (`0x50`) answers on I2C, and the frame reports
-  `power off never`.
+- Stack: Inky Impression 13.3" on a Witty Pi 4 Mini on a Pi Zero W, on a
+  battery through the Witty's USB-C. All Witty pins are connected **except
+  physical pin 11 (GPIO17)**, so SYS_UP is absent and `power off` is `never`.
+  The panel's BUSY line is consequently unread and every refresh hits the
+  30 s cap; the fix is the GPIO23 reroute in
+  `brain/validation/reroute-busy.md`.
 - Boot config: one block managed by `clei-frame-setup`, holding
   `dtparam=spi=on`, `dtparam=i2c_arm=on`, `dtoverlay=spi0-0cs` and
   `dtoverlay=gpio-led,gpio=14,label=witty-txd,trigger=default-on` (holds TXD

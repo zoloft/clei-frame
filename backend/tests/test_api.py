@@ -311,18 +311,26 @@ async def test_status_does_not_claim_power_management_without_a_board(api) -> No
 
     body = (await client.get("/v1/status", headers=auth)).json()
 
-    assert body["power"] == {"idle_seconds": 180, "managed": False, "board": False}
+    assert body["power"] == {
+        "idle_seconds": 180,
+        "managed": False,
+        "board": False,
+        "send_sysup": False,
+    }
 
 
 @pytest.mark.asyncio
-async def test_status_reports_power_management_with_a_board(api) -> None:
+async def test_a_board_without_sysup_still_cannot_cut_power(api) -> None:
+    """Wired without GPIO17, the board can power on but not cut power."""
     client, service, pairing, _tokens, _wifi, _secrets = api
     service.power_board = True
     auth = await authed(client, pairing)
 
     body = (await client.get("/v1/status", headers=auth)).json()
 
-    assert body["power"]["managed"] is True
+    assert body["power"]["board"] is True
+    assert body["power"]["managed"] is False
+    assert body["power"]["send_sysup"] is False
 
 
 @pytest.mark.asyncio

@@ -143,8 +143,15 @@ class FrameService:
             },
             "power": {
                 "idle_seconds": self.settings.power.idle_seconds,
-                "managed": self.settings.power.manage_power and self.power_board,
+                # Cutting power needs a board and SYS_UP; without both the
+                # frame stays awake, whatever the idle timeout says.
+                "managed": (
+                    self.settings.power.manage_power
+                    and self.settings.power.send_sysup
+                    and self.power_board
+                ),
                 "board": self.power_board,
+                "send_sysup": self.settings.power.send_sysup,
             },
         }
 

@@ -3,9 +3,9 @@
 | | |
 | --- | --- |
 | Last updated | 2026-11-24 |
-| Current position | M6: `v0.1.0-rc4` is published with all first-boot fixes; the rc3 card (plus deploys) has been commissioned and shows photos. M6-05 is done; M6-07 still has to prove a *released* image. |
-| Next task | M6-07 with rc4; then the power lifecycle (M3), whose software is mostly unwritten and whose hardware tests wait for the Witty Pi pogo pins |
-| Blocked on | M3 hardware tests and battery operation need the Witty Pi, out of the stack until pogo pins arrive (O14); M6-02 and M6-08 need more hardware |
+| Current position | The full stack is assembled on battery (Witty fitted, all pins except GPIO17). The frame runs, but the panel's BUSY is unread (refresh hits the 30 s cap) and SYS_UP is not wired, so power-off is unavailable. |
+| Next task | Reroute the panel's BUSY to GPIO23 and use GPIO17 for SYS_UP; then M3-04 (shutdown) and M3-05 (switch), which are still stubs |
+| Blocked on | The one-wire BUSY reroute and a SYS_UP connection before power management can be tested; M6-02 and M6-08 need more hardware |
 
 Keep this table current: it is the first thing read when work resumes.
 

@@ -538,6 +538,56 @@ config and is already used for scanning:
 | `wifi.scan` | 6 networks in **~13 s** (real scan, not the cache) |
 | Round trip, the BLE part | about 3 s on top of the scan |
 
+## Full stack assembled, on battery, 2026-12-12
+
+The Witty Pi 4 Mini is fitted with all pins connected **except physical pin 11
+(GPIO17)**, and a battery feeds the Witty's USB-C. The frame booted, joined
+Wi-Fi and served the API.
+
+| Reading | Value |
+| --- | --- |
+| Witty Pi on I2C | `0x08`, firmware `0x36`, revision 1 |
+| Pi rail (register 3–4) | 5.03 V |
+| Output current (5–6) | 0.04 A |
+| Board temperature | 26 °C |
+| `vcgencmd get_throttled` | `0x0` |
+| VIN (register 1–2) | 0.20 V — the P2 VIN pin is not wired |
+| Last action | `button` |
+| Power cut delay | 25 s, set by the daemon |
+
+### Pin 11 out means BUSY is unread
+
+GPIO17 is claimed by the Inky driver and reads low, because the panel's BUSY
+line no longer reaches the Pi: pin 11 is the pin that was left out. Every
+refresh now runs into the 30 s cap:
+
+```
+UserWarning: Busy Wait: Timed out after 1.00s
+WARNING the panel never reported ready within 30s; powering it down anyway
+panel refreshed in 35.0s
+```
+
+The image still appears, but this is the condition T21 warns about: the panel
+is powered down on a timer rather than on its own signal. Until BUSY is wired
+again, a slow refresh can end mid-update.
+
+The fix is the reroute in `validation/reroute-busy.md`, and it is also what
+unlocks SYS_UP: cut the Witty's male pin 11 so it no longer touches the Inky
+socket, wire the socket to **physical pin 16 (GPIO23)**, and set
+`display.busy_pin = 23`. Then the Witty's pin 11 can be connected to the Pi's
+pin 11 for SYS_UP alone.
+
+### What the battery does and does not do
+
+The battery is a 5 V source on the Witty's USB-C, which is the supported
+input. The Witty's low-voltage protection works on its **VIN** pin (P2), which
+is not wired, so the frame cannot cut power on a low battery and the input
+voltage register reads 0.2 V rather than the battery. The pack's own cut-off is
+the only low-voltage protection.
+
+`power off` is reported as `never`: `send_sysup` is false and pin 11 is not
+connected, so the daemon would halt the Pi and leave it powered.
+
 ## The Witty Pi is out of the stack, 2026-11-24
 
 The user confirmed the Witty Pi 4 Mini is not installed at the moment. It will
